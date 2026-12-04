@@ -21,13 +21,20 @@ class ReviewRequired(Exception):
 
 def propose_relation(conn: sqlite3.Connection, event_id: str, linked_event_id: str,
                      link_type: str, weight: Decimal,
-                     reviewer: Optional[str] = None) -> None:
-    """提议关系；reviewer 传入即直接批准（测试/批量导入用），否则待评审。"""
+                     reviewer: Optional[str] = None,
+                     known_from: Optional[str] = None,
+                     known_to: Optional[str] = None) -> None:
+    """提议关系；reviewer 传入即直接批准（测试/批量导入用），否则待评审。
+
+    known_from/known_to 是该关系**公开可知**的有效期（RPL-005）：
+    区别于现实有效期，晚于 known_from 的 as-of 查询不得看到它。
+    """
     status = "approved" if reviewer else "review_pending"
     conn.execute(
         "INSERT OR REPLACE INTO event_link(event_id, linked_event_id, link_type,"
-        " weight, status, created_at) VALUES (?,?,?,?,?,?)",
-        (event_id, linked_event_id, link_type, str(weight), status, utcnow()))
+        " weight, status, created_at, known_from, known_to) VALUES (?,?,?,?,?,?,?,?)",
+        (event_id, linked_event_id, link_type, str(weight), status, utcnow(),
+         known_from or utcnow()[:10], known_to))
     conn.commit()
 
 
@@ -44,8 +51,13 @@ def review_relation(conn: sqlite3.Connection, event_id: str, linked_event_id: st
 
 
 def affected_events(conn: sqlite3.Connection, seed_event_id: str,
-                    max_hops: int = 2) -> dict[str, int]:
-    """从种子事件沿 approved 边传导，返回 event_id → 最短跳数（1..max_hops）。"""
+                    max_hops: int = 2, as_of: Optional[str] = None) -> dict[str, int]:
+    """从种子事件沿 approved 边传导，返回 event_id → 最短跳数（1..max_hops）。
+
+    as_of 缺省为当前日期；只走 known_from <= as_of 且
+    (known_to 为空或 known_to > as_of) 的边（REL-002/RPL-005）。
+    """
+    as_of = as_of or utcnow()[:10]
     seen: dict[str, int] = {}
     frontier = [(seed_event_id, 0)]
     while frontier:
@@ -54,7 +66,8 @@ def affected_events(conn: sqlite3.Connection, seed_event_id: str,
             continue
         rows = conn.execute(
             "SELECT linked_event_id FROM event_link WHERE event_id = ?"
-            " AND status = 'approved'", (node,)).fetchall()
+            " AND status = 'approved' AND known_from <= ?"
+            " AND (known_to IS NULL OR known_to > ?)", (node, as_of, as_of)).fetchall()
         for r in rows:
             nid = r["linked_event_id"]
             if nid not in seen and nid != seed_event_id:

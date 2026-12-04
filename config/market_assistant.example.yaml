@@ -6,10 +6,25 @@ live_trading_enabled: false          # 永远禁止改 true（解析期报错，
 live_broker_connectors_enabled: false
 
 universe:
-  max_stocks: 30
-  max_etfs: 5
-  symbols_file: null                 # 标的清单由用户提供；系统不自动选股
+  manual_watch_max_stocks: 30        # v2：手动关注上限
+  manual_watch_max_etfs: 5
+  symbols_file: null                 # 清单决定研究优先级，不是买卖指令
   benchmark: null
+  official_metadata_scope: [stock, etf, market_index]
+  nightly_candidate_limit: 50
+  dynamic_quote_pool_enabled: true
+  candidate_list_is_order_list: true
+
+replay:                              # v2 §17.2（P6）
+  enabled: false
+  llm_mode: structured_extraction_only   # 默认且唯一无标注模式
+  replay_trading_days_per_run: 22
+  replay_batch_runs: 6
+  replay_max_parallel_runs: 2
+  replay_mode_label: historical_replay
+  llm_decision_mode_label: training_contamination_risk
+  analysis_delay_model_version: v1
+  replay_time_display: both
 
 storage:
   driver: sqlite_wal
@@ -39,6 +54,7 @@ llm:
   strong_max_output_tokens: 4000
   daily_budget_cny: 20
   budget_exceeded_action: rules_only_and_alert
+  store_immutable_context_snapshot: true   # v2 DOC-005：input_hash 不足单独成立
 
 policy:
   alert_priority: high

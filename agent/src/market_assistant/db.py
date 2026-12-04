@@ -17,7 +17,141 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
+
+# v6 迁移（对齐规格 v2）：证据链/时间戳/LLM 快照/回放与全市场表。
+# 既有表加列用幂等 ALTER；新表走 CREATE IF NOT EXISTS。
+_SCHEMA_V6 = """
+CREATE TABLE IF NOT EXISTS evidence_file (
+    evidence_id  TEXT PRIMARY KEY,
+    doc_id       TEXT NOT NULL,
+    path         TEXT NOT NULL,
+    byte_count   INTEGER NOT NULL,
+    sha256       TEXT NOT NULL,
+    media_type   TEXT NOT NULL,
+    verified     INTEGER NOT NULL DEFAULT 0,   -- DOC-001：写后复读校验通过才=1
+    verified_at  TEXT,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS document_content_version (
+    content_version_id TEXT PRIMARY KEY,
+    doc_id             TEXT NOT NULL,
+    version            INTEGER NOT NULL,
+    text_sha256        TEXT NOT NULL,
+    content_version_at TEXT NOT NULL,          -- 原文/更正生效时间
+    created_at         TEXT NOT NULL,
+    UNIQUE(doc_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS quote_snapshot (
+    symbol        TEXT NOT NULL,
+    source        TEXT NOT NULL,
+    source_ts     TEXT NOT NULL,
+    ingest_ts     TEXT NOT NULL,
+    sequence      INTEGER NOT NULL,
+    last          TEXT, open TEXT, high TEXT, low TEXT, volume INTEGER, amount TEXT,
+    bid TEXT, ask TEXT,
+    price_caliber TEXT NOT NULL DEFAULT 'raw',   -- raw/adjusted/unknown；unknown 禁用于成交
+    is_final      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (symbol, source, source_ts, sequence)
+);
+
+CREATE TABLE IF NOT EXISTS minute_bar (
+    symbol     TEXT NOT NULL,
+    source     TEXT NOT NULL,
+    bar_end_ts TEXT NOT NULL,      -- bar 结束时间（完成判定）
+    open TEXT, high TEXT, low TEXT, close TEXT, volume INTEGER NOT NULL,
+    amount TEXT, price_caliber TEXT NOT NULL DEFAULT 'raw',
+    is_final INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (symbol, source, bar_end_ts)
+);
+
+CREATE TABLE IF NOT EXISTS model_context_snapshot (
+    snapshot_id   TEXT PRIMARY KEY,
+    run_id        TEXT NOT NULL,
+    provider_env  TEXT NOT NULL,               -- 环境变量名，非具体模型名
+    model_mode    TEXT NOT NULL,               -- structured_extraction_only / llm_decision
+    context_kind  TEXT NOT NULL,               -- fact_pack / document_excerpt / price_snapshot
+    as_of         TEXT NOT NULL,               -- 当时时点（PIT）
+    content_json  TEXT NOT NULL,               -- 不可变快照（DOC-005）
+    content_hash  TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS experiment_run (
+    run_id           TEXT PRIMARY KEY,
+    mode             TEXT NOT NULL,            -- historical_replay / shadow_forward / live_forward
+    label            TEXT NOT NULL,
+    replay_interval  TEXT NOT NULL,            -- [start,end]，半开区间
+    clock_mode       TEXT NOT NULL DEFAULT 'virtual',  -- TIME-001
+    db_path          TEXT NOT NULL,            -- 独立库（EXP-001）
+    evidence_root    TEXT NOT NULL,
+    budget_cny       TEXT NOT NULL,
+    llm_mode         TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'created',  -- created/running/done/failed/blocked
+    worker_id        TEXT,
+    created_at       TEXT NOT NULL,
+    started_at       TEXT,
+    finished_at      TEXT
+);
+
+CREATE TABLE IF NOT EXISTS replay_data_access (
+    access_id  TEXT PRIMARY KEY,
+    run_id     TEXT NOT NULL,
+    actor      TEXT NOT NULL,
+    dataset    TEXT NOT NULL,
+    symbol     TEXT,
+    as_of      TEXT NOT NULL,
+    start_date TEXT,
+    end_date   TEXT,
+    returned   INTEGER NOT NULL DEFAULT 0,     -- 0=fail-closed 拒绝
+    reason     TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS replay_leak_audit (
+    leak_id    TEXT PRIMARY KEY,
+    run_id     TEXT NOT NULL,
+    canary_id  TEXT NOT NULL,
+    path       TEXT NOT NULL,
+    action     TEXT NOT NULL,                  -- blocked / degraded / fail_closed
+    detail     TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS universe_snapshot (
+    as_of       TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    security_type TEXT NOT NULL,
+    listed      INTEGER NOT NULL DEFAULT 1,
+    st_flag     INTEGER NOT NULL DEFAULT 0,
+    benchmark_member TEXT,
+    display_name TEXT,
+    PRIMARY KEY (as_of, symbol)
+);
+
+CREATE TABLE IF NOT EXISTS candidate_list (
+    list_date   TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    source      TEXT NOT NULL,                 -- manual_watch / nightly_candidate
+    rank        INTEGER,
+    note        TEXT,
+    PRIMARY KEY (list_date, symbol, source)
+);
+"""
+
+# 既有表加列（v2 时间戳体系 R4 / 关系可知期 R5）
+_ALTER_V6 = [
+    ("official_document", "raw_bytes", "INTEGER"),
+    ("official_document", "text_sha256", "TEXT"),
+    ("official_document", "first_seen_at", "TEXT"),
+    ("official_document", "available_at", "TEXT"),     # 来源可得时间
+    ("official_document", "visible_at", "TEXT"),       # 对系统可见时间
+    ("official_document", "content_version_at", "TEXT"),
+    ("event_link", "known_from", "TEXT"),              # 公开可知期（≠现实有效期）
+    ("event_link", "known_to", "TEXT"),
+]
 
 # P5 迁移：财务事实（PIT 版本化）与关系评审所需的补充表。
 # 产业链关系本体复用 v3 的 event_link（status 字段承载评审流）。
@@ -312,6 +446,14 @@ def open_db(path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _apply_alters(conn: sqlite3.Connection, alters: list) -> None:
+    """幂等加列：重复运行不报错。"""
+    for table, column, decl in alters:
+        cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
 def migrate(conn: sqlite3.Connection) -> None:
     """按版本应用迁移；幂等，可重复调用。"""
     conn.execute(
@@ -355,6 +497,14 @@ def migrate(conn: sqlite3.Connection) -> None:
             (5, utcnow()),
         )
         current = 5
+    if current < 6:
+        conn.executescript(_SCHEMA_V6)
+        _apply_alters(conn, _ALTER_V6)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (6, utcnow()),
+        )
+        current = 6
     conn.commit()
 
 

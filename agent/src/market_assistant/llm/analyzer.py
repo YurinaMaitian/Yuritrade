@@ -43,12 +43,16 @@ class Analyzer:
     def __init__(self, conn: sqlite3.Connection,
                  call_llm: Optional[Callable[[str, str, int], tuple[dict, Decimal]]] = None,
                  daily_budget_cny: Decimal = Decimal("20"), model_env: str = "CHEAP_MODEL",
-                 max_output_tokens: int = 1200):
+                 max_output_tokens: int = 1200,
+                 model_mode: str = "structured_extraction_only",
+                 store_snapshot: bool = True):
         self.conn = conn
         self.call_llm = call_llm or self._unconfigured
         self.daily_budget = daily_budget_cny
         self.model_env = model_env
         self.max_output_tokens = max_output_tokens
+        self.model_mode = model_mode            # llm_decision 必须显著标注污染风险
+        self.store_snapshot = store_snapshot    # v2 DOC-005：input_hash 不足单独成立
 
     @staticmethod
     def _unconfigured(_model_env: str, _prompt: str, _max_tokens: int):
@@ -61,9 +65,36 @@ class Analyzer:
             " WHERE created_at LIKE ?", (f"{day}%",)).fetchone()
         return Decimal(str(row["s"]))
 
+    def _store_snapshot(self, run_id: str, purpose: str, prompt: str, schema: dict) -> None:
+        """DOC-005：不可变上下文快照（事实包/输入原文/模式标签）。
+
+        只存 input_hash 不再满足审计要求；快照内容按 as_of 时点固化，
+        之后不得更新（append-only）。
+        """
+        payload = {
+            "purpose": purpose,
+            "input_text": prompt,
+            "schema": schema,
+            "model_env": self.model_env,      # 环境变量名，非具体模型名
+            "model_mode": self.model_mode,
+        }
+        content_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        content_hash = hashlib.sha256(content_json.encode("utf-8")).hexdigest()
+        self.conn.execute(
+            "INSERT INTO model_context_snapshot(snapshot_id, run_id, provider_env,"
+            " model_mode, context_kind, as_of, content_json, content_hash, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (str(uuid.uuid4()), run_id, self.model_env, self.model_mode,
+             "fact_pack", utcnow()[:10], content_json, content_hash, utcnow()))
+        self.conn.commit()
+
+
     def analyze(self, purpose: str, prompt: str, schema: dict) -> LlmResult:
         if self._daily_spend() >= self.daily_budget:
             raise BudgetExceeded(f"日预算 {self.daily_budget} CNY 已用尽")
+        run_id = str(uuid.uuid4())
+        if self.store_snapshot:
+            self._store_snapshot(run_id, purpose, prompt, schema)
         input_hash = _hash(prompt)
         cost = Decimal("0")
         output: Optional[dict] = None
@@ -81,7 +112,7 @@ class Analyzer:
         self.conn.execute(
             "INSERT INTO llm_analysis_run(run_id, model_env, purpose, input_hash, output_json,"
             " cost_cny, ok, created_at) VALUES (?,?,?,?,?,?,?,?)",
-            (str(uuid.uuid4()), self.model_env, purpose, input_hash,
+            (run_id, self.model_env, purpose, input_hash,
              json.dumps(output, ensure_ascii=False) if output else None,
              str(cost), 1 if ok else 0, utcnow()))
         self.conn.commit()

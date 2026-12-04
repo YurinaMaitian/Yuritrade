@@ -32,10 +32,40 @@ class LiveTradingConfigError(ConfigError):
 
 
 class UniverseConfig(BaseModel):
-    max_stocks: int = Field(default=30, ge=1, le=100)
-    max_etfs: int = Field(default=5, ge=1, le=20)
+    """标的池（v2 §17.1）：手动关注 + 夜间候选，清单只决定研究优先级。"""
+
+    manual_watch_max_stocks: int = Field(default=30, ge=1, le=100)
+    manual_watch_max_etfs: int = Field(default=5, ge=1, le=20)
     symbols_file: Optional[str] = None
     benchmark: Optional[str] = None
+    official_metadata_scope: list[str] = Field(
+        default_factory=lambda: ["stock", "etf", "market_index"])
+    nightly_candidate_limit: int = Field(default=50, ge=1, le=200)
+    dynamic_quote_pool_enabled: bool = True
+    candidate_list_is_order_list: bool = True   # v2：清单≠买卖指令
+
+    @field_validator("official_metadata_scope")
+    @classmethod
+    def _scope_valid(cls, v: list[str]) -> list[str]:
+        allowed = {"stock", "etf", "market_index", "bond", "fund"}
+        bad = set(v) - allowed
+        if bad:
+            raise ConfigError(f"official_metadata_scope 含非法值: {bad}")
+        return v
+
+
+class ReplayConfig(BaseModel):
+    """回放（v2 §17.2）。structured_extraction_only 为默认且唯一无标注模式。"""
+
+    enabled: bool = False
+    llm_mode: Literal["structured_extraction_only", "llm_decision"] = "structured_extraction_only"
+    replay_trading_days_per_run: int = Field(default=22, ge=1)
+    replay_batch_runs: int = Field(default=6, ge=1)
+    replay_max_parallel_runs: int = Field(default=2, ge=1)
+    replay_mode_label: str = "historical_replay"
+    llm_decision_mode_label: str = "training_contamination_risk"
+    analysis_delay_model_version: str = "v1"
+    replay_time_display: Literal["both", "virtual_only", "wall_only"] = "both"
 
 
 class StorageConfig(BaseModel):
@@ -85,6 +115,7 @@ class LlmConfig(BaseModel):
     strong_max_output_tokens: int = Field(default=4000, ge=1)
     daily_budget_cny: float = Field(default=20.0, gt=0)
     budget_exceeded_action: Literal["rules_only_and_alert"] = "rules_only_and_alert"
+    store_immutable_context_snapshot: bool = True  # v2 DOC-005：input_hash 不足单独成立
 
 
 class PolicyConfig(BaseModel):
@@ -169,6 +200,7 @@ class AssistantConfig(BaseModel):
     live_broker_connectors_enabled: bool = False
 
     universe: UniverseConfig = Field(default_factory=UniverseConfig)
+    replay: ReplayConfig = Field(default_factory=ReplayConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     collection: CollectionConfig = Field(default_factory=CollectionConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
