@@ -1,0 +1,435 @@
+"""assistant.db：独立 SQLite WAL 数据库（规格 2.3 / 16）。
+
+原始 PDF/HTML/JSON 不落库（落受控运行目录），本库只存元数据、哈希、
+路径和账目。P0 只建运维与安全所需的核心表；业务表随 P2~P5 阶段
+以新迁移版本追加，不得改写已发布迁移。
+
+所有资金相关计算使用 Decimal/整数最小货币单位，本层不提供浮点
+账目列。
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Optional
+
+SCHEMA_VERSION = 5
+
+# P5 迁移：财务事实（PIT 版本化）与关系评审所需的补充表。
+# 产业链关系本体复用 v3 的 event_link（status 字段承载评审流）。
+_SCHEMA_P5 = """
+CREATE TABLE IF NOT EXISTS financial_fact (
+    fact_id     TEXT PRIMARY KEY,
+    symbol      TEXT NOT NULL,
+    period      TEXT NOT NULL,                -- 报告期 YYYY-MM-DD
+    metric      TEXT NOT NULL,                -- revenue / net_profit / eps ...
+    value       TEXT NOT NULL,                -- Decimal 字符串；未知不得存 0
+    unit        TEXT NOT NULL,
+    announced_at TEXT NOT NULL,               -- 公告日（PIT 安全：按公告日生效）
+    source_doc_id TEXT,                       -- 证据链；无证据不得入库
+    version     INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL,
+    UNIQUE(symbol, period, metric, version)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fin_fact_lookup
+    ON financial_fact(symbol, period, metric, version);
+"""
+
+# P4 迁移：真实成交上报（append-only）与真实持仓。
+# 不提供 UPDATE/DELETE 入口——历史记录永不得修改（REAL-002）。
+_SCHEMA_P4 = """
+CREATE TABLE IF NOT EXISTS real_trade (
+    trade_id     TEXT PRIMARY KEY,
+    account_id   TEXT NOT NULL,
+    symbol       TEXT NOT NULL,
+    side         TEXT NOT NULL,               -- buy / sell
+    quantity     INTEGER NOT NULL,
+    price        TEXT NOT NULL,               -- Decimal 字符串
+    amount       TEXT NOT NULL,
+    fee          TEXT NOT NULL,
+    traded_date  TEXT NOT NULL,               -- 成交交易日
+    confirmed_at TEXT,                        -- NULL = 待确认，不得入账
+    confirmed_by TEXT,
+    source       TEXT NOT NULL DEFAULT 'manual_web',
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS real_position (
+    account_id TEXT NOT NULL,
+    symbol     TEXT NOT NULL,
+    quantity   INTEGER NOT NULL,
+    cost_price TEXT NOT NULL,
+    acquired_date TEXT NOT NULL,
+    PRIMARY KEY (account_id, symbol, acquired_date)
+);
+"""
+
+# P3 迁移（P2 阶段引入）：官方文档、事件、信号、通知 outbox、LLM 运行记录。
+_SCHEMA_P3 = """
+CREATE TABLE IF NOT EXISTS official_document (
+    doc_id        TEXT PRIMARY KEY,
+    source_id     TEXT NOT NULL,
+    source_url    TEXT NOT NULL,
+    sha256        TEXT NOT NULL,
+    path          TEXT NOT NULL,              -- 受控运行目录内的原始证据路径
+    content_type  TEXT NOT NULL,
+    published_at  TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    fetched_at    TEXT NOT NULL,
+    dedup_key     TEXT NOT NULL UNIQUE        -- (source_id, 标题规范化, 发布时间)
+);
+
+CREATE TABLE IF NOT EXISTS document_event (
+    event_id         TEXT PRIMARY KEY,
+    doc_id           TEXT NOT NULL REFERENCES official_document(doc_id),
+    symbol           TEXT,                    -- 无法可靠映射时保留 NULL，不得猜
+    event_type       TEXT NOT NULL,           -- policy / earnings / rumor / other
+    importance       TEXT NOT NULL,           -- high / normal / low
+    half_life_minutes INTEGER NOT NULL,
+    title            TEXT NOT NULL,
+    published_at     TEXT NOT NULL,
+    created_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS event_link (
+    event_id        TEXT NOT NULL,
+    linked_event_id TEXT NOT NULL,
+    link_type       TEXT NOT NULL,            -- supply_chain / substitute / sector
+    weight          TEXT NOT NULL,            -- Decimal 字符串
+    status          TEXT NOT NULL DEFAULT 'review_pending',
+    created_at      TEXT NOT NULL,
+    PRIMARY KEY (event_id, linked_event_id, link_type)
+);
+
+CREATE TABLE IF NOT EXISTS signal (
+    signal_id    TEXT PRIMARY KEY,
+    event_id     TEXT NOT NULL REFERENCES document_event(event_id),
+    doc_id       TEXT NOT NULL REFERENCES official_document(doc_id),
+    symbol       TEXT NOT NULL,
+    direction    INTEGER NOT NULL,            -- +1 / 0 / -1（已乘方向系数）
+    confidence   TEXT NOT NULL,               -- Decimal 字符串，不显示为胜率
+    reasoning    TEXT NOT NULL,
+    model_env    TEXT NOT NULL,               -- 用的是哪个环境变量名，非具体模型名
+    status       TEXT NOT NULL DEFAULT 'active',
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notification (
+    notif_id       TEXT PRIMARY KEY,
+    channel        TEXT NOT NULL,             -- web / qq（qq 延后实现）
+    title          TEXT NOT NULL,
+    body           TEXT NOT NULL,
+    dedup_key      TEXT NOT NULL UNIQUE,
+    priority       TEXT NOT NULL,             -- p0 / p1 / p2 / p3
+    status         TEXT NOT NULL DEFAULT 'pending',  -- pending/sent/failed/canceled
+    attempts       INTEGER NOT NULL DEFAULT 0,
+    next_retry_at  TEXT,
+    created_at     TEXT NOT NULL,
+    sent_at        TEXT
+);
+
+CREATE TABLE IF NOT EXISTS llm_analysis_run (
+    run_id      TEXT PRIMARY KEY,
+    model_env   TEXT NOT NULL,
+    purpose     TEXT NOT NULL,               -- 结构化输出校验失败也算一条记录
+    input_hash  TEXT NOT NULL,
+    output_json TEXT,
+    cost_cny    TEXT NOT NULL DEFAULT '0',   -- Decimal 字符串
+    ok          INTEGER NOT NULL,
+    created_at  TEXT NOT NULL
+);
+"""
+
+# P2 迁移（P1 阶段引入）：前向模拟账户账目六表。
+# 所有金额列为 TEXT，存 Decimal 的字符串形式，禁止浮点。
+_SCHEMA_P2 = """
+CREATE TABLE IF NOT EXISTS paper_account (
+    account_id   TEXT PRIMARY KEY,
+    label        TEXT NOT NULL,
+    initial_cash TEXT NOT NULL,          -- Decimal 字符串
+    cash         TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'active',
+    version      INTEGER NOT NULL DEFAULT 0,   -- 乐观锁
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS paper_order (
+    order_id        TEXT PRIMARY KEY,
+    client_order_id TEXT NOT NULL UNIQUE,      -- 幂等键（PT-005/PT-REC-001）
+    account_id      TEXT NOT NULL,
+    signal_id       TEXT,
+    decision_id     TEXT,
+    symbol          TEXT NOT NULL,
+    side            TEXT NOT NULL,             -- buy / sell
+    order_type      TEXT NOT NULL,             -- limit / market
+    quantity        INTEGER NOT NULL,
+    limit_price     TEXT,                      -- Decimal 字符串；市价为 NULL
+    decision_ts     TEXT NOT NULL,             -- 决策时间戳（撮合不得用 <= 它的行情）
+    status          TEXT NOT NULL,             -- open/partial/filled/canceled/rejected
+    receive_seq     INTEGER NOT NULL,          -- 同时刻处理顺序（PT-007）
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS paper_fill (
+    fill_id      TEXT PRIMARY KEY,
+    order_id     TEXT NOT NULL,
+    account_id   TEXT NOT NULL,
+    symbol       TEXT NOT NULL,
+    side         TEXT NOT NULL,
+    quantity     INTEGER NOT NULL,
+    price        TEXT NOT NULL,                -- Decimal 字符串
+    amount       TEXT NOT NULL,
+    fee          TEXT NOT NULL,
+    source_ts    TEXT NOT NULL,                -- 成交所用行情的 source_ts
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS position_lot (
+    lot_id        TEXT PRIMARY KEY,
+    account_id    TEXT NOT NULL,
+    symbol        TEXT NOT NULL,
+    quantity      INTEGER NOT NULL,
+    cost_price    TEXT NOT NULL,               -- Decimal 字符串
+    acquired_date TEXT NOT NULL,               -- 买入交易日（T+1 可卖判定）
+    source_order  TEXT
+);
+
+CREATE TABLE IF NOT EXISTS account_ledger (
+    entry_id    TEXT PRIMARY KEY,
+    account_id  TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    kind        TEXT NOT NULL,                 -- fill_fee/fill_amount/ca_dividend/...
+    amount      TEXT NOT NULL,                 -- 有符号 Decimal 字符串
+    balance     TEXT NOT NULL,                 -- 该笔之后的现金余额
+    detail_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS nav_snapshot (
+    account_id TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    nav        TEXT NOT NULL,
+    cash       TEXT NOT NULL,
+    positions_value TEXT NOT NULL,
+    incomplete INTEGER NOT NULL DEFAULT 0,     -- 估值不完整标记（PT-CA-002/PT-003）
+    PRIMARY KEY (account_id, at)
+);
+"""
+
+# P0 迁移：运维、审计、日历、版本化证券规则、来源心跳。
+# 后续阶段（P2 documents/events、P3 broker、P4 real_portfolio、P5
+# fundamentals/relations）各自新增迁移版本。
+_SCHEMA_P0 = """
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version     INTEGER PRIMARY KEY,
+    applied_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS experiment_config (
+    experiment_id TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    params_json   TEXT NOT NULL,           -- AssistantConfig 序列化快照
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    at          TEXT NOT NULL,
+    actor       TEXT NOT NULL,             -- user/agent/system
+    action      TEXT NOT NULL,
+    detail_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS data_source (
+    source_id   TEXT PRIMARY KEY,          -- 如 cninfo_sse / gov_policy
+    tier        INTEGER NOT NULL,          -- L1=1 L2=2 L3=3
+    base_url    TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 0,
+    config_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS source_checkpoint (
+    source_id     TEXT NOT NULL,
+    checkpoint_key TEXT NOT NULL,
+    value         TEXT NOT NULL,
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (source_id, checkpoint_key)
+);
+
+CREATE TABLE IF NOT EXISTS source_heartbeat (
+    source_id            TEXT PRIMARY KEY,
+    last_success_at      TEXT,
+    last_new_document_at TEXT,
+    last_error           TEXT,
+    updated_at           TEXT
+);
+
+CREATE TABLE IF NOT EXISTS trading_calendar (
+    trade_date TEXT NOT NULL,              -- YYYY-MM-DD（交易所当地日期）
+    market     TEXT NOT NULL,              -- cn_a / us / hk
+    is_open    INTEGER NOT NULL,
+    source     TEXT NOT NULL DEFAULT 'manual_fixture',
+    PRIMARY KEY (trade_date, market)
+);
+
+CREATE TABLE IF NOT EXISTS instrument_rule (
+    symbol     TEXT NOT NULL,
+    market     TEXT NOT NULL,
+    version    INTEGER NOT NULL,
+    valid_from TEXT NOT NULL,              -- 生效日期（含）
+    valid_to   TEXT,                       -- 失效日期（含）；NULL=当前有效
+    rule_json  TEXT NOT NULL,              -- 涨跌幅/最小申报单位/T+1 或回转规则等
+    source     TEXT NOT NULL DEFAULT 'manual_fixture',
+    PRIMARY KEY (symbol, market, version)
+);
+
+CREATE TABLE IF NOT EXISTS system_metric (
+    name       TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    PRIMARY KEY (name, at)
+);
+"""
+
+
+def utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def open_db(path: Path) -> sqlite3.Connection:
+    """打开（必要时创建）assistant.db，启用 WAL 与外键。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    migrate(conn)
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """按版本应用迁移；幂等，可重复调用。"""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations "
+        "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+    )
+    row = conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()
+    current = int(row[0])
+    if current < 1:
+        conn.executescript(_SCHEMA_P0)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (1, utcnow()),
+        )
+        current = 1
+    if current < 2:
+        conn.executescript(_SCHEMA_P2)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (2, utcnow()),
+        )
+        current = 2
+    if current < 3:
+        conn.executescript(_SCHEMA_P3)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (3, utcnow()),
+        )
+        current = 3
+    if current < 4:
+        conn.executescript(_SCHEMA_P4)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (4, utcnow()),
+        )
+        current = 4
+    if current < 5:
+        conn.executescript(_SCHEMA_P5)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (5, utcnow()),
+        )
+        current = 5
+    conn.commit()
+
+
+def audit(
+    conn: sqlite3.Connection,
+    action: str,
+    actor: str = "system",
+    detail: Optional[dict[str, Any]] = None,
+) -> None:
+    """写审计日志（append-only，无更新/删除入口）。"""
+    conn.execute(
+        "INSERT INTO audit_log(at, actor, action, detail_json) VALUES (?, ?, ?, ?)",
+        (utcnow(), actor, action, json.dumps(detail or {}, ensure_ascii=False)),
+    )
+    conn.commit()
+
+
+def record_metric(conn: sqlite3.Connection, name: str, value: dict[str, Any]) -> None:
+    conn.execute(
+        "INSERT INTO system_metric(name, at, value_json) VALUES (?, ?, ?)",
+        (name, utcnow(), json.dumps(value, ensure_ascii=False)),
+    )
+    conn.commit()
+
+
+def insert_calendar_day(
+    conn: sqlite3.Connection, trade_date: str, market: str, is_open: bool, source: str
+) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO trading_calendar(trade_date, market, is_open, source) "
+        "VALUES (?, ?, ?, ?)",
+        (trade_date, market, 1 if is_open else 0, source),
+    )
+    conn.commit()
+
+
+def is_trading_day(conn: sqlite3.Connection, trade_date: str, market: str) -> Optional[bool]:
+    """查询交易日历；无记录返回 None（调用方必须 fail-closed，不得猜）。"""
+    row = conn.execute(
+        "SELECT is_open FROM trading_calendar WHERE trade_date = ? AND market = ?",
+        (trade_date, market),
+    ).fetchone()
+    if row is None:
+        return None
+    return bool(row["is_open"])
+
+
+def get_instrument_rule(
+    conn: sqlite3.Connection, symbol: str, market: str, on_date: str
+) -> Optional[dict[str, Any]]:
+    """取某日期点上有效的证券规则版本；无有效版本返回 None。
+
+    ETF 等品种不得与股票共用硬编码规则——调用方拿到 rule_json 自行
+    判断；未知规则禁止新订单。
+    """
+    row = conn.execute(
+        "SELECT rule_json FROM instrument_rule "
+        "WHERE symbol = ? AND market = ? AND valid_from <= ? "
+        "AND (valid_to IS NULL OR valid_to >= ?) "
+        "ORDER BY version DESC LIMIT 1",
+        (symbol, market, on_date, on_date),
+    ).fetchone()
+    if row is None:
+        return None
+    return json.loads(row["rule_json"])
+
+
+__all__ = [
+    "SCHEMA_VERSION",
+    "open_db",
+    "migrate",
+    "audit",
+    "record_metric",
+    "insert_calendar_day",
+    "is_trading_day",
+    "get_instrument_rule",
+    "utcnow",
+]

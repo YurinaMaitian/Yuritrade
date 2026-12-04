@@ -271,6 +271,10 @@ register_portfolio_routes(app)
 from src.api.paper_trade_routes import register_paper_trade_routes  # noqa: E402
 register_paper_trade_routes(app)
 
+# --- Market assistant（本项目新增模块，/api/assistant 命名空间） ---
+from src.api.assistant_routes import register_assistant_routes  # noqa: E402
+register_assistant_routes(app, require_local_or_auth, require_settings_write_auth)
+
 from src.api.connection_routes import register_connection_routes  # noqa: E402
 register_connection_routes(app)
 
