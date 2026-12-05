@@ -23,7 +23,8 @@
     "groups": {
       "research": "일상 리서치",
       "analysis": "전문 분석",
-      "automation": "자동화 및 설정"
+      "automation": "자동화 및 설정",
+      "marketAssistant": "AI Trading Lab"
     },
     "howTo": "{{feature}} 사용 방법",
     "startResearch": "리서치 도우미로 시작하기",
@@ -40,7 +41,10 @@
       "pixelOffice": "리서치 작업을 계획하고 배정합니다. 배정만으로 실행되지는 않으며, 직급은 거래 권한을 부여하지 않는 표시에 불과합니다.",
       "paperTrading": "가상 자금으로 일별 거래를 테스트합니다. 증권사에 주문을 보내지 않습니다. 현금 배당을 제외하므로 총수익이 아닙니다.",
       "researchArtifacts": "근거 기반 분석을 세션 간에 저장하고 재사용합니다.",
-      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다."
+      "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다.",
+      "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
+      "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
     },
     "instructions": {
       "reports": "먼저 도우미에게 전략 백테스트를 요청한 후 여기에서 결과를 엽니다. 대화에서 생성한 PDF 등은 원래 대화에서 다운로드하세요.",
@@ -88,7 +92,10 @@
     "pixelOffice": "픽셀 오피스",
     "paperTrading": "모의 거래",
     "researchArtifacts": "연구 산출물",
-    "researchLab": "리서치 실험실"
+    "researchLab": "리서치 실험실",
+    "simLab": "Market Assistant",
+    "replayLab": "Simulation Lab",
+    "auditPage": "Strategy Audit"
   },
   "researchArtifacts": {
     "compareTitle": "리비전 비교",

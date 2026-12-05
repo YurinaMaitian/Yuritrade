@@ -14,6 +14,11 @@ export const NAVIGATION_GROUPS = [
     { id: "optionsLab", to: "/options", icon: CandlestickChart },
     { id: "correlation", to: "/correlation", icon: BarChart3 },
   ] },
+  { id: "marketAssistant", items: [
+    { id: "simLab", to: "/assistant", icon: FlaskConical },
+    { id: "replayLab", to: "/assistant/replay", icon: Activity },
+    { id: "auditPage", to: "/assistant/audit", icon: BarChart3 },
+  ] },
   { id: "automation", items: [
     { id: "pixelOffice", to: "/pixel-office", icon: Building2 },
     { id: "scheduled", to: "/scheduled", icon: CalendarClock },
@@ -25,6 +30,9 @@ export const NAVIGATION_GROUPS = [
 export type NavigationItem = typeof NAVIGATION_GROUPS[number]["items"][number];
 
 export function isNavigationActive(to: string, pathname: string): boolean {
-  return to === "/" ? pathname === "/" || pathname === "/agent"
-    : pathname === to || pathname.startsWith(`${to}/`);
+  if (to === "/") return pathname === "/" || pathname === "/agent";
+  // 非嵌套入口（如 /assistant 与 /assistant/replay 并列时）只允许精确匹配，
+  // 否则父入口会对所有子路径保持高亮。
+  if (to === "/assistant") return pathname === "/assistant";
+  return pathname === to || pathname.startsWith(`${to}/`);
 }

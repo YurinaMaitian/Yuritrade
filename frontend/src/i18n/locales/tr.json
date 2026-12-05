@@ -54,7 +54,10 @@
     "pixelOffice": "Piksel Ofis",
     "paperTrading": "Sanal işlem",
     "researchArtifacts": "Araştırma çıktıları",
-    "researchLab": "Araştırma laboratuvarı"
+    "researchLab": "Araştırma laboratuvarı",
+    "simLab": "Market Assistant",
+    "replayLab": "Simulation Lab",
+    "auditPage": "Strategy Audit"
   },
   "researchArtifacts": {
     "compareTitle": "Revizyon karşılaştırması",
@@ -2521,7 +2524,8 @@
     "groups": {
       "research": "Günlük araştırma",
       "analysis": "Uzmanlık analizleri",
-      "automation": "Otomasyon ve kurulum"
+      "automation": "Otomasyon ve kurulum",
+      "marketAssistant": "AI Trading Lab"
     },
     "howTo": "{{feature}} nasıl kullanılır",
     "startResearch": "Araştırma asistanıyla başlayın",
@@ -2538,7 +2542,10 @@
       "pixelOffice": "Araştırma görevlerini planlayın ve atayın. Atama yürütmeyi başlatmaz; rütbeler yalnızca etikettir ve işlem yetkisi vermez.",
       "paperTrading": "Günlük işlemleri sanal fonlarla deneyin. Aracı kuruma emir gönderilmez. Sonuçlar nakit temettüleri içermez ve toplam getiriyi göstermez.",
       "researchArtifacts": "Kanıta dayalı analizleri oturumlar arasında kaydedin ve yeniden kullanın.",
-      "researchLab": "Maliyetleri, sabitlenmiş örneklem dışı parametreleri, faktör tanımlarını ve kaydedilmiş kanıtları sınayın."
+      "researchLab": "Maliyetleri, sabitlenmiş örneklem dışı parametreleri, faktör tanımlarını ve kaydedilmiş kanıtları sınayın.",
+      "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
+      "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
     },
     "instructions": {
       "reports": "Önce araştırma asistanından bir stratejiyi geriye dönük test etmesini isteyin, ardından sonuçları burada açın. PDF ve diğer sohbet belgelerini özgün konuşmadan indirin.",

@@ -29,7 +29,8 @@
     "groups": {
       "research": "پژوهش روزانه",
       "analysis": "تحلیل تخصصی",
-      "automation": "خودکارسازی و تنظیمات"
+      "automation": "خودکارسازی و تنظیمات",
+      "marketAssistant": "AI Trading Lab"
     },
     "howTo": "روش استفاده از {{feature}}",
     "startResearch": "با دستیار پژوهش شروع کنید",
@@ -46,7 +47,10 @@
       "pixelOffice": "کارهای پژوهشی را برنامه‌ریزی و واگذار کنید. واگذاری باعث شروع اجرا نمی‌شود؛ رتبه‌ها فقط برچسب هستند و مجوز معامله نمی‌دهند.",
       "paperTrading": "معاملات روزانه را با سرمایهٔ مجازی آزمایش کنید. سفارشی به کارگزار ارسال نمی‌شود. نتایج شامل سود نقدی نیست و بازده کل را نشان نمی‌دهد.",
       "researchArtifacts": "تحلیل‌های مبتنی بر شواهد را میان نشست‌ها ذخیره و دوباره استفاده کنید.",
-      "researchLab": "هزینه‌ها، پارامترهای ثابت خارج از نمونه، تعریف عوامل و شواهد ذخیره‌شده را بررسی کنید."
+      "researchLab": "هزینه‌ها، پارامترهای ثابت خارج از نمونه، تعریف عوامل و شواهد ذخیره‌شده را بررسی کنید.",
+      "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
+      "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
     },
     "instructions": {
       "reports": "ابتدا از دستیار پژوهش بخواهید راهبردی را پس‌آزمایی کند، سپس نتیجه را اینجا باز کنید. PDFها و سایر اسناد ساخته‌شده در گفتگو را از همان گفتگو دریافت کنید.",
@@ -94,7 +98,10 @@
     "pixelOffice": "دفتر پیکسلی",
     "paperTrading": "معاملهٔ آزمایشی",
     "researchArtifacts": "خروجی‌های پژوهش",
-    "researchLab": "آزمایشگاه پژوهش"
+    "researchLab": "آزمایشگاه پژوهش",
+    "simLab": "Market Assistant",
+    "replayLab": "Simulation Lab",
+    "auditPage": "Strategy Audit"
   },
   "researchArtifacts": {
     "compareTitle": "مقایسه بازبینی‌ها",

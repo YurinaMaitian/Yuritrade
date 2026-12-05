@@ -1,6 +1,10 @@
 import { Suspense, lazy, type ComponentType } from "react";
 import { createBrowserRouter } from "react-router";
 import { Layout } from "@/components/layout/Layout";
+import AssistantLab from "@/pages/AssistantLabPage";
+import ReplayLab from "@/pages/ReplayLabPage";
+import ReplayDetail from "@/pages/ReplayDetailPage";
+import AuditPage from "@/pages/AuditPage";
 
 const Home = lazy(() => import("@/pages/Home").then((m) => ({ default: m.Home })));
 const Agent = lazy(() => import("@/pages/Agent").then((m) => ({ default: m.Agent })));
@@ -67,6 +71,10 @@ export const router = createBrowserRouter([
       { path: "/", element: wrap(Agent) },
       { path: "/about", element: wrap(Home) },
       { path: "/agent", element: wrap(Agent) },
+      { path: "/assistant/audit", element: wrap(AuditPage) },
+      { path: "/assistant", element: wrap(AssistantLab) },
+      { path: "/assistant/replay", element: wrap(ReplayLab) },
+      { path: "/assistant/replay/:runId", element: wrap(ReplayDetail) },
       { path: "/pixel-office", element: wrap(PixelOffice) },
       { path: "/runtime", element: wrap(Runtime) },
       { path: "/scheduled", element: wrap(Scheduled) },

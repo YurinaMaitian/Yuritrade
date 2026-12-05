@@ -29,7 +29,8 @@
     "groups": {
       "research": "Tägliche Recherche",
       "analysis": "Spezialisierte Analyse",
-      "automation": "Automatisierung & Einrichtung"
+      "automation": "Automatisierung & Einrichtung",
+      "marketAssistant": "AI Trading Lab"
     },
     "howTo": "So verwendest du {{feature}}",
     "startResearch": "Mit dem Rechercheassistenten starten",
@@ -46,7 +47,10 @@
       "pixelOffice": "Plane und verteile Rechercheaufgaben. Eine Zuweisung startet keine Ausführung. Ränge sind Bezeichnungen und erteilen keine Handelsrechte.",
       "paperTrading": "Tägliche Trades mit virtuellem Kapital testen. Es werden keine Brokeraufträge gesendet. Bardividenden sind nicht enthalten; die Ergebnisse zeigen keine Gesamtrendite.",
       "researchArtifacts": "Beleggestützte Analysen sitzungsübergreifend speichern und wiederverwenden.",
-      "researchLab": "Prüfen Sie Kosten, fixierte Parameter außerhalb der Stichprobe, Faktordefinitionen und gespeicherte Belege."
+      "researchLab": "Prüfen Sie Kosten, fixierte Parameter außerhalb der Stichprobe, Faktordefinitionen und gespeicherte Belege.",
+      "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
+      "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
     },
     "instructions": {
       "reports": "Bitte den Assistenten zuerst um einen Strategie-Backtest und öffne hier die Ergebnisse. Im Chat erstellte PDFs und andere Dokumente lädst du in der ursprünglichen Unterhaltung herunter.",
@@ -94,7 +98,10 @@
     "pixelOffice": "Pixelbüro",
     "paperTrading": "Simulierter Handel",
     "researchArtifacts": "Recherche-Artefakte",
-    "researchLab": "Forschungslabor"
+    "researchLab": "Forschungslabor",
+    "simLab": "Market Assistant",
+    "replayLab": "Simulation Lab",
+    "auditPage": "Strategy Audit"
   },
   "researchArtifacts": {
     "compareTitle": "Revisionsvergleich",

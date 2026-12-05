@@ -29,7 +29,8 @@
     "groups": {
       "research": "Pesquisa cotidiana",
       "analysis": "Análise especializada",
-      "automation": "Automação e configuração"
+      "automation": "Automação e configuração",
+      "marketAssistant": "AI Trading Lab"
     },
     "howTo": "Como usar {{feature}}",
     "startResearch": "Comece com o assistente de pesquisa",
@@ -46,7 +47,10 @@
       "pixelOffice": "Planeje e atribua tarefas de pesquisa. A atribuição não inicia a execução; os cargos são rótulos e não concedem permissões de negociação.",
       "paperTrading": "Teste operações diárias com recursos fictícios. Nenhuma ordem é enviada à corretora. Os resultados excluem dividendos em dinheiro e não representam retorno total.",
       "researchArtifacts": "Salve e reutilize análises baseadas em evidências entre sessões.",
-      "researchLab": "Verifique custos, parâmetros fixados fora da amostra, fórmulas de fatores e evidências salvas."
+      "researchLab": "Verifique custos, parâmetros fixados fora da amostra, fórmulas de fatores e evidências salvas.",
+      "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
+      "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
     },
     "instructions": {
       "reports": "Primeiro peça ao assistente um backtest de uma estratégia e abra os resultados aqui. Baixe PDFs e documentos gerados no chat na conversa original.",
@@ -94,7 +98,10 @@
     "pixelOffice": "Escritório pixel",
     "paperTrading": "Negociação simulada",
     "researchArtifacts": "Artefatos de pesquisa",
-    "researchLab": "Laboratório de pesquisa"
+    "researchLab": "Laboratório de pesquisa",
+    "simLab": "Market Assistant",
+    "replayLab": "Simulation Lab",
+    "auditPage": "Strategy Audit"
   },
   "researchArtifacts": {
     "compareTitle": "Comparação de revisões",

@@ -23,7 +23,8 @@
     "groups": {
       "research": "日々のリサーチ",
       "analysis": "専門分析",
-      "automation": "自動化と設定"
+      "automation": "自動化と設定",
+      "marketAssistant": "AI Trading Lab"
     },
     "howTo": "{{feature}}の使い方",
     "startResearch": "リサーチアシスタントから始める",
@@ -40,7 +41,10 @@
       "pixelOffice": "調査タスクを計画・割り当てます。割り当てでは実行は始まりません。役職はラベルであり、取引権限を付与しません。",
       "paperTrading": "仮想資金で日次取引を検証します。証券会社へ注文は送りません。現金配当を含まず、総収益ではありません。",
       "researchArtifacts": "証拠に基づく分析をセッション間で保存して再利用します。",
-      "researchLab": "取引コスト、固定パラメータによるサンプル外成績、ファクター定義と保存済み証拠を検証します。"
+      "researchLab": "取引コスト、固定パラメータによるサンプル外成績、ファクター定義と保存済み証拠を検証します。",
+      "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
+      "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
     },
     "instructions": {
       "reports": "まずアシスタントに戦略のバックテストを依頼し、ここで結果を開きます。会話で作成した PDF などは元の会話からダウンロードします。",
@@ -88,7 +92,10 @@
     "pixelOffice": "ピクセルオフィス",
     "paperTrading": "模擬取引",
     "researchArtifacts": "リサーチ成果物",
-    "researchLab": "リサーチラボ"
+    "researchLab": "リサーチラボ",
+    "simLab": "Market Assistant",
+    "replayLab": "Simulation Lab",
+    "auditPage": "Strategy Audit"
   },
   "researchArtifacts": {
     "compareTitle": "リビジョン比較",
