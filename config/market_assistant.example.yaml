@@ -54,6 +54,8 @@ llm:
   strong_max_output_tokens: 4000
   daily_budget_cny: 20
   budget_exceeded_action: rules_only_and_alert
+  # thinking_enabled 由 .env 的 CHEAP_MODEL_THINKING=1 控制（思维链模型：
+  # 思维过程独立不计 max_tokens，reasoning 放开到 300 字允许完整反证链）
   store_immutable_context_snapshot: true   # v2 DOC-005：input_hash 不足单独成立
 
 policy:

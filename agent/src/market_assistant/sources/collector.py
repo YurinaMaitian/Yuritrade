@@ -99,10 +99,12 @@ class CollectedDocument:
     content_version: int = 1
 
 
-def save_evidence(evidence_root: Path, source_id: str, content: bytes) -> tuple[str, Path, int]:
+def save_evidence(evidence_root: Path, source_id: str, content: bytes,
+                  content_type: str = "text/html") -> tuple[str, Path, int]:
     """原始证据落盘 + 写后复读校验（DOC-001），返回 (sha256, 路径, 字节数)。"""
     digest = sha256_bytes(content)
-    rel = Path(source_id) / f"{digest}.html"
+    ext = ".pdf" if "pdf" in (content_type or "").lower() else ".html"
+    rel = Path(source_id) / f"{digest}{ext}"
     dest = evidence_root / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
     if not dest.exists():            # 同内容只写一次
@@ -197,7 +199,8 @@ class Collector:
                 "不同文档内容哈希相同（DOC-003 阻断）: "
                 f"existing={conflict['source_url']} new={doc.source_url}")
         # DOC-001：落盘 + 复读校验
-        digest2, path, byte_count = save_evidence(self.evidence_root, doc.source_id, doc.content)
+        digest2, path, byte_count = save_evidence(
+            self.evidence_root, doc.source_id, doc.content, doc.content_type)
         assert digest2 == digest
         doc_id = str(uuid.uuid4())
         self.conn.execute(

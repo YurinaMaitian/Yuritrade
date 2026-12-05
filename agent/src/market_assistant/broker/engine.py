@@ -138,6 +138,7 @@ class Order:
     filled_qty: int = 0
     fee_total: Decimal = Decimal("0")
     reject_reason: str = ""
+    bars_seen: int = 0         # decision 之后的 bar 数；首根 bar 不参与 TTL
 
     @property
     def remaining(self) -> int:
@@ -303,12 +304,14 @@ class BrokerEngine:
         max_order_volume_ratio: Decimal = Decimal("0.05"),
         lot_size: int = 100,
         rule_lookup=None,   # callable(symbol, trade_date) -> dict | None（instrument_rule）
+        order_ttl_minutes: int = 15,   # 限价单有效期（规格 9.4/17 paper.order_ttl_minutes）
     ) -> None:
         self.account = account
         self.fee_model = fee_model or FeeModel()
         self.max_order_volume_ratio = D(max_order_volume_ratio)
         self.lot_size = lot_size
         self.rule_lookup = rule_lookup or (lambda s, d: {"t1": True, "lot": 100})
+        self.order_ttl_minutes = order_ttl_minutes
         self._seq = 0
         self._open_orders: list[Order] = []
         self._bar_budget: dict[str, int] = {}
@@ -390,6 +393,23 @@ class BrokerEngine:
         budget = (budget // self.lot_size) * self.lot_size
         self._bar_budget[bar.symbol] = budget
         fills: list[Fill] = []
+        # 限价单 TTL：首根 bar 是订单的第一次成交机会（日线模式整一天只有一根），
+        # 从第二根起才检查 TTL（分钟模式下即 15 分钟后的下一根）。
+        from datetime import datetime, timedelta
+        for order in self._open_orders:
+            if order.status != "open" or bar.source_ts <= order.decision_ts:
+                continue
+            order.bars_seen += 1
+            if order.bars_seen < 2:
+                continue
+            try:
+                if (datetime.fromisoformat(bar.source_ts.replace("Z", "+00:00"))
+                        > datetime.fromisoformat(order.decision_ts.replace("Z", "+00:00"))
+                        + timedelta(minutes=self.order_ttl_minutes)):
+                    order.status = "canceled"
+                    order.reject_reason = f"TTL {self.order_ttl_minutes}min 过期"
+            except ValueError:
+                pass   # 时间戳不可解析时不猜
         # 同时刻按 receive_seq 处理（PT-007）
         for order in sorted(self._open_orders, key=lambda o: o.receive_seq):
             if order.symbol != bar.symbol or order.status != "open":

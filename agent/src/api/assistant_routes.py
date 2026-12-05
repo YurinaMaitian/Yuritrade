@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -253,6 +254,566 @@ def register_assistant_routes(
         try:
             return PlainTextResponse(ma_rel.export_markdown_snapshot(conn),
                                      media_type="text/markdown")
+        finally:
+            conn.close()
+
+    @router.get("/experiments")
+    def list_experiments() -> dict[str, Any]:
+        """回放/前向实验列表（回放实验室）。"""
+        conn = ma_db.open_db(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT run_id, mode, label, replay_interval, clock_mode, status,"
+                " worker_id, created_at, started_at, finished_at FROM experiment_run"
+                " ORDER BY created_at DESC LIMIT 100").fetchall()
+            return {"experiments": [dict(r) for r in rows]}
+        finally:
+            conn.close()
+
+    @router.post("/experiments")
+    def create_experiment(body: dict[str, Any],
+                          _auth: None = Depends(require_settings_write_auth)) -> dict[str, Any]:
+        """创建回放实验（区间重叠由服务端拒绝）。"""
+        from fastapi import HTTPException as _HE
+        from src.market_assistant.replay_gateway import ExperimentError, create_experiment as _create
+
+        conn = ma_db.open_db(db_file)
+        try:
+            run_id = _create(
+                conn, body["replay_interval"], body.get("label", "replay-run"),
+                db_path=body.get("db_path", str(db_file) + ".replay"),
+                evidence_root=body.get("evidence_root", "replay-evidence"),
+                budget_cny=str(body.get("budget_cny", "20")),
+                llm_mode=body.get("llm_mode", "structured_extraction_only"),
+                mode=body.get("simulation_mode", "historical_replay"),
+                account_id=body.get("account_id") or "")   # 下面统一生成
+            conn.execute("UPDATE experiment_run SET simulation_mode=? WHERE run_id=?",
+                         (body.get("simulation_mode", "historical_pit"), run_id))
+            # 文明6式初始化参数落库（symbols/pace/analyze/playbook/trader）
+            run_params = {k: body.get(k) for k in
+                          ("symbols", "pace", "analyze", "playbook", "trader",
+                           "initial_cash")
+                          if body.get(k) not in (None, "", False)}
+            if run_params:
+                conn.execute("UPDATE experiment_run SET run_params=? WHERE run_id=?",
+                             (__import__("json").dumps(run_params, ensure_ascii=False), run_id))
+            # 净值串号根因修复：API 创建的实验必须有独立账户，否则活动接口
+            # 退回"按日期过滤"分支，把所有旧账户的 NAV 混进曲线
+            acc = conn.execute("SELECT account_id FROM experiment_run WHERE run_id=?",
+                               (run_id,)).fetchone()
+            if not acc["account_id"]:
+                gen = f"exp-{run_id[:8]}"
+                conn.execute("UPDATE experiment_run SET account_id=? WHERE run_id=?",
+                             (gen, run_id))
+            # 前端预设/自定义的合成事件直接入库（synthetic_stress 随实验走）
+            events = body.get("synthetic_events")
+            if events:
+                from src.market_assistant.synthetic import SyntheticEvent, plan_events
+                plan_events(conn, run_id, [
+                    SyntheticEvent(kind=e["kind"], symbol=e["symbol"],
+                                   visible_at=e["visible_at"],
+                                   payload=e.get("payload", {}))
+                    for e in events])
+            conn.commit()
+            return {"run_id": run_id, "status": "created"}
+        except ExperimentError as exc:
+            raise _HE(status_code=409, detail=str(exc))
+        finally:
+            conn.close()
+
+    @router.get("/timeline")
+    def timeline(run_id: Optional[str] = None, limit: int = 200) -> dict[str, Any]:
+        """统一时间轴：审计/指标/回放日志合并，服务端截断（WEB/RPL-012）。
+
+        标记：S=Session O=Order B=Bar X=eXecution R=Review C=CompanyAction
+        T=Time。只读，按 wall 时间倒序。
+        """
+        conn = ma_db.open_db(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT at, actor, action, detail_json FROM audit_log"
+                " ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
+            events = []
+            for r in rows:
+                action = r["action"]
+                tag = ("T" if action.startswith(("timegate", "clock"))
+                       else "X" if action.startswith(("real_trade", "fill"))
+                       else "R" if "review" in action or "reconcile" in action or "eod" in action
+                       else "O" if "order" in action or "signal" in action
+                       else "C" if "corporate" in action or "dividend" in action
+                       else "S")
+                events.append({"tag": tag, "at": r["at"], "actor": r["actor"],
+                               "action": action, "detail": r["detail_json"]})
+            leaks = conn.execute(
+                "SELECT created_at, canary_id, path, action, detail FROM replay_leak_audit"
+                " ORDER BY created_at DESC LIMIT ?",
+                (min(limit, 50),)).fetchall()
+            for r in leaks:
+                events.append({"tag": "T", "at": r["created_at"], "actor": "timegate",
+                               "action": f"leak_{r['action']}",
+                               "detail": f"{r['canary_id']} {r['path']} {r['detail']}"})
+            events.sort(key=lambda e: e["at"], reverse=True)
+            return {"events": events[:limit]}
+        finally:
+            conn.close()
+
+    @router.get("/ops")
+    def ops_summary() -> dict[str, Any]:
+        """运维面板：来源心跳、审计计数、库大小。"""
+        import os as _os
+        conn = ma_db.open_db(db_file)
+        try:
+            hb = [dict(r) for r in conn.execute(
+                "SELECT source_id, last_success_at, last_new_document_at, last_error"
+                " FROM source_heartbeat ORDER BY source_id").fetchall()]
+            counts = {r["action"]: r["c"] for r in conn.execute(
+                "SELECT action, COUNT(*) AS c FROM audit_log GROUP BY action").fetchall()}
+            size = _os.path.getsize(db_file) if _os.path.exists(db_file) else 0
+            return {"heartbeats": hb, "audit_actions": counts, "db_bytes": size,
+                    "mode": "research_only"}
+        finally:
+            conn.close()
+
+    def _transition(run_id: str, action: str) -> dict[str, Any]:
+        ALLOWED = {
+            "start": {"created": "running"},
+            "pause": {"running": "paused"},
+            "resume": {"paused": "running"},
+            "cancel": {"created": "cancelled", "running": "cancelled", "paused": "cancelled"},
+        }
+        conn = ma_db.open_db(db_file)
+        try:
+            row = conn.execute("SELECT status FROM experiment_run WHERE run_id=?",
+                               (run_id,)).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="experiment not found")
+            target = ALLOWED[action].get(row["status"])
+            if target is None:
+                raise HTTPException(status_code=409,
+                                    detail=f"{action} 不允许：当前状态 {row['status']}")
+            conn.execute("UPDATE experiment_run SET status=? WHERE run_id=?",
+                         (target, run_id))
+            conn.commit()
+            ma_db.audit(conn, f"experiment_{action}", actor="api",
+                        detail={"run_id": run_id, "from": row["status"], "to": target})
+            return {"run_id": run_id, "status": target}
+        finally:
+            conn.close()
+
+    def _spawn_runner(run_id: str) -> None:
+        """start 端点直接拉起回放子进程（进程隔离保留，操作零终端）。
+        与 exp_worker 同一套 argv 构建；失败置 failed 并审计。"""
+        import subprocess as _sp
+        import sys as _sys
+        import tempfile as _tf
+        import json as _json
+
+        conn = ma_db.open_db(db_file)
+        try:
+            exp = conn.execute("SELECT * FROM experiment_run WHERE run_id=?",
+                               (run_id,)).fetchone()
+            if exp is None:
+                return
+            from src.market_assistant.exp_worker import build_runner_argv
+            syn_path = None
+            if (exp["simulation_mode"] or "") == "synthetic_stress":
+                events = conn.execute(
+                    "SELECT kind, symbol, visible_at, payload_json FROM synthetic_event"
+                    " WHERE run_id=?", (run_id,)).fetchall()
+                if events:
+                    tmp = _tf.NamedTemporaryFile("w", suffix=".json", delete=False,
+                                                 encoding="utf-8")
+                    _json.dump([{"kind": e["kind"], "symbol": e["symbol"],
+                                 "visible_at": e["visible_at"],
+                                 "payload": _json.loads(e["payload_json"])}
+                                for e in events], tmp, ensure_ascii=False)
+                    tmp.close()
+                    syn_path = tmp.name
+            argv = build_runner_argv(dict(exp), syn_path)
+            agent_dir = Path(__file__).resolve().parents[3]   # agent/
+            env = dict(os.environ)
+            env["MARKET_ASSISTANT_DB"] = str(db_file)
+            proc = _sp.Popen([_sys.executable] + argv, env=env, cwd=str(agent_dir),
+                             start_new_session=True)        # 脱离后端进程组，后端重启不杀实验
+            conn.execute("UPDATE experiment_run SET worker_id=? WHERE run_id=?",
+                         (f"api-spawn:{proc.pid}", run_id))
+            conn.commit()
+            ma_db.audit(conn, "experiment_api_spawned", actor="api",
+                        detail={"run_id": run_id, "pid": proc.pid})
+        finally:
+            conn.close()
+
+    @router.post("/experiments/{run_id}/start")
+    def exp_start(run_id: str, _a: None = Depends(require_settings_write_auth)) -> Any:
+        # 启动前校验：实验需要 LLM 而后端环境未配置 → 明确拒绝，不静默卡死
+        chk = ma_db.open_db(db_file)
+        try:
+            exp = chk.execute("SELECT run_params FROM experiment_run WHERE run_id=?",
+                              (run_id,)).fetchone()
+        finally:
+            chk.close()
+        if exp is not None and exp["run_params"]:
+            import json as _json, os as _os
+            try:
+                params = _json.loads(exp["run_params"])
+            except Exception:
+                params = {}
+            if params.get("analyze"):
+                from src.market_assistant.config import load_config
+                env_name = load_config().llm.cheap_model_env
+                if not _os.environ.get(env_name):
+                    raise HTTPException(status_code=400,
+                                        detail=f"实验需要 LLM 分析，但后端环境未设置 {env_name}；"
+                                               f"请重启后端时注入模型环境变量，或取消 LLM 分析")
+        result = _transition(run_id, "start")
+        try:
+            _spawn_runner(run_id)
+        except Exception as exc:                     # 拉起失败：状态如实回滚为 failed
+            conn = ma_db.open_db(db_file)
+            try:
+                conn.execute("UPDATE experiment_run SET status='failed' WHERE run_id=?",
+                             (run_id,))
+                conn.commit()
+                ma_db.audit(conn, "experiment_spawn_failed", actor="api",
+                            detail={"run_id": run_id, "error": str(exc)[:200]})
+            finally:
+                conn.close()
+            raise HTTPException(status_code=500, detail=f"拉起 runner 失败: {exc}")
+        return result
+
+    @router.post("/experiments/{run_id}/pause")
+    def exp_pause(run_id: str, _a: None = Depends(require_settings_write_auth)) -> Any:
+        return _transition(run_id, "pause")
+
+    @router.post("/experiments/{run_id}/resume")
+    def exp_resume(run_id: str, _a: None = Depends(require_settings_write_auth)) -> Any:
+        return _transition(run_id, "resume")
+
+    @router.post("/experiments/{run_id}/cancel")
+    def exp_cancel(run_id: str, _a: None = Depends(require_settings_write_auth)) -> Any:
+        return _transition(run_id, "cancel")
+
+    @router.get("/experiments/{run_id}")
+    def experiment_detail(run_id: str) -> dict[str, Any]:
+        conn = ma_db.open_db(db_file)
+        try:
+            row = conn.execute("SELECT * FROM experiment_run WHERE run_id = ?",
+                               (run_id,)).fetchone()
+            if row is None:
+                raise HTTPException(status_code=404, detail="experiment not found")
+            return {"experiment": dict(row)}
+        finally:
+            conn.close()
+
+    @router.get("/experiments/{run_id}/activity")
+    def experiment_activity(run_id: str, after: Optional[str] = None, limit: int = 50) -> dict[str, Any]:
+        """实验动态：订单/成交/信号/泄漏，按时间倒序（前端轮询）。"""
+        conn = ma_db.open_db(db_file)
+        try:
+            exp = conn.execute("SELECT replay_interval, created_at AS wall_created,"
+                               " account_id FROM experiment_run WHERE run_id = ?",
+                               (run_id,)).fetchone()
+            if exp is None:
+                raise HTTPException(status_code=404, detail="experiment not found")
+            # 按账户隔离（虚拟时间戳下墙钟过滤失效；账户 = 实验命名空间）
+            acc = exp["account_id"]
+            if acc:
+                orders = [dict(r) for r in conn.execute(
+                    "SELECT client_order_id, symbol, side, quantity, limit_price, status,"
+                    " signal_id, created_at FROM paper_order WHERE account_id = ?"
+                    " ORDER BY created_at DESC LIMIT ?", (acc, limit)).fetchall()]
+                signals = [dict(r) for r in conn.execute(
+                    "SELECT s.signal_id, s.symbol, s.direction, s.confidence, s.reasoning,"
+                    " s.status, s.created_at, s.model_env, d.title, d.source_url FROM signal s"
+                    " JOIN official_document d ON s.doc_id = d.doc_id"
+                    " WHERE s.signal_id IN (SELECT signal_id FROM paper_order"
+                    "   WHERE account_id = ? AND signal_id IS NOT NULL)"
+                    " ORDER BY s.created_at DESC LIMIT ?", (acc, limit)).fetchall()]
+                # 信号按 run_id 归属（v14，防跨实验串号）；旧数据回退区间补充
+                run_scoped = [dict(r) for r in conn.execute(
+                    "SELECT s.signal_id, s.symbol, s.direction, s.confidence, s.reasoning,"
+                    " s.status, s.created_at, d.title FROM signal s"
+                    " JOIN official_document d ON s.doc_id = d.doc_id"
+                    " WHERE s.run_id = ? ORDER BY s.created_at DESC LIMIT ?",
+                    (run_id, limit)).fetchall()]
+                if run_scoped:
+                    signals = run_scoped
+                else:
+                    start_d2 = exp["replay_interval"].lstrip("[").split(",")[0]
+                    end_d2 = exp["replay_interval"].rstrip(")").rstrip("]").split(",")[-1]
+                    extra = [dict(r) for r in conn.execute(
+                        "SELECT s.signal_id, s.symbol, s.direction, s.confidence, s.reasoning,"
+                        " s.status, s.created_at, d.title FROM signal s"
+                        " JOIN official_document d ON s.doc_id = d.doc_id"
+                        " WHERE d.source_id LIKE 'synthetic%'"
+                        " AND s.created_at >= ? AND s.created_at < ?"
+                        " ORDER BY s.created_at DESC LIMIT ?", (start_d2, end_d2, limit)).fetchall()]
+                    seen_ids = {s["signal_id"] for s in signals}
+                    signals.extend([s for s in extra if s["signal_id"] not in seen_ids])
+                start_d = exp["replay_interval"].lstrip("[").split(",")[0]
+                end_d = exp["replay_interval"].rstrip(")").rstrip("]").split(",")[-1]
+                navs = [dict(r) for r in conn.execute(
+                    "SELECT at, nav, cash, positions_value FROM nav_snapshot"
+                    " WHERE account_id = ? AND at >= ? AND at < ? ORDER BY at",
+                    (acc, start_d, end_d)).fetchall()]
+            else:
+                # 旧实验无账户信息：回退到墙钟过滤
+                since = exp["wall_created"]
+                orders = [dict(r) for r in conn.execute(
+                    "SELECT client_order_id, symbol, side, quantity, limit_price, status,"
+                    " signal_id, created_at FROM paper_order WHERE created_at >= ?"
+                    " ORDER BY created_at DESC LIMIT ?", (since, limit)).fetchall()]
+                signals = [dict(r) for r in conn.execute(
+                    "SELECT s.signal_id, s.symbol, s.direction, s.confidence, s.reasoning,"
+                    " s.status, s.created_at, d.title FROM signal s"
+                    " JOIN official_document d ON s.doc_id = d.doc_id"
+                    " WHERE s.created_at >= ? ORDER BY s.created_at DESC LIMIT ?",
+                    (since, limit)).fetchall()]
+                start_d = exp["replay_interval"].lstrip("[").split(",")[0]
+                end_d = exp["replay_interval"].rstrip(")").rstrip("]").split(",")[-1]
+                navs = [dict(r) for r in conn.execute(
+                    "SELECT at, nav, cash, positions_value FROM nav_snapshot"
+                    " WHERE at >= ? AND at < ? ORDER BY at", (start_d, end_d)).fetchall()]
+            leaks = [dict(r) for r in conn.execute(
+                "SELECT created_at, canary_id, path, action, detail FROM replay_leak_audit"
+                " ORDER BY created_at DESC LIMIT 20").fetchall()]
+            leaks = [dict(r) for r in conn.execute(
+                "SELECT created_at, canary_id, path, action, detail FROM replay_leak_audit"
+                " ORDER BY created_at DESC LIMIT 20").fetchall()]
+            vrow = conn.execute(
+                "SELECT value_json FROM system_metric WHERE name='runner_virtual_now'"
+                " AND at = ? ORDER BY rowid DESC LIMIT 1", (run_id,)).fetchone()
+            virtual_now = None
+            if vrow:
+                import json as _json
+                virtual_now = _json.loads(vrow["value_json"]).get("virtual_now")
+            syn = [dict(r) for r in conn.execute(
+                "SELECT kind, symbol, visible_at, payload_json, released FROM synthetic_event"
+                " WHERE run_id=? ORDER BY visible_at LIMIT 100", (run_id,)).fetchall()]
+            for s in syn:
+                s["payload"] = __import__("json").loads(s.pop("payload_json"))
+            return {"orders": orders, "signals": signals, "leaks": leaks, "navs": navs,
+                    "virtual_now": virtual_now, "synthetic_events": syn}
+        finally:
+            conn.close()
+
+    @router.get("/experiments/{run_id}/analysis")
+    def experiment_analysis(run_id: str) -> dict[str, Any]:
+        """事件解读专页：实验区间内全部 LLM 结构化分析输出（含失败留痕）。"""
+        import json as _json
+        conn = ma_db.open_db(db_file)
+        try:
+            exp = conn.execute("SELECT replay_interval FROM experiment_run WHERE run_id=?",
+                               (run_id,)).fetchone()
+            if exp is None:
+                raise HTTPException(status_code=404, detail="experiment not found")
+            start = exp["replay_interval"].lstrip("[").split(",")[0]
+            end = exp["replay_interval"].rstrip(")").rstrip("]").split(",")[-1]
+            # 按公告发布日归属区间（visible_at 可能因入库方式漂移，published_at 才是事件日）
+            docs = conn.execute(
+                "SELECT doc_id, title, source_url, source_id, visible_at, published_at"
+                " FROM official_document"
+                " WHERE (published_at >= ? AND published_at < ?)"
+                " OR (visible_at >= ? AND visible_at < ?)"
+                " ORDER BY published_at, visible_at",
+                (start, end, f"{start}T00:00:00", f"{end}T00:00:00")).fetchall()
+            out = []
+            for d in docs:
+                # 跨实验重复分析只展示最新一次（旧批次仍在库中可审计）
+                events = conn.execute(
+                    "SELECT event_type, importance, title FROM document_event WHERE doc_id=?"
+                    " ORDER BY created_at DESC LIMIT 1", (d["doc_id"],)).fetchall()
+                sigs = conn.execute(
+                    "SELECT direction, confidence, reasoning, status, model_env FROM signal"
+                    " WHERE doc_id=? ORDER BY created_at DESC LIMIT 1",
+                    (d["doc_id"],)).fetchall()
+                runs = conn.execute(
+                    "SELECT purpose, ok, output_json, created_at FROM llm_analysis_run"
+                    " WHERE input_hash IN (SELECT input_hash FROM llm_analysis_run)"
+                    " ORDER BY created_at DESC LIMIT 3", ()).fetchall()
+                out.append({
+                    "doc_id": d["doc_id"], "title": d["title"],
+                    "source_url": d["source_url"], "visible_at": d["visible_at"],
+                    "published_at": d["published_at"],
+                    "synthetic": d["source_id"].startswith("synthetic"),
+                    "events": [dict(e) for e in events],
+                    "signals": [dict(s2) for s2 in sigs],
+                })
+            nightly = []
+            for r in conn.execute(
+                    "SELECT list_date, symbol, rank, note FROM candidate_list"
+                    " WHERE source='nightly_screen' AND list_date >= ? AND list_date < ?"
+                    " ORDER BY list_date, rank", (start, end)).fetchall():
+                note = {}
+                try:
+                    note = _json.loads(r["note"])
+                except Exception:
+                    pass
+                nightly.append({"date": r["list_date"], "symbol": r["symbol"],
+                                "rank": r["rank"], "research": note})
+            llm_recent = [dict(r) for r in conn.execute(
+                "SELECT purpose, ok, cost_cny, created_at FROM llm_analysis_run"
+                " ORDER BY created_at DESC LIMIT 30").fetchall()]
+            total_runs = conn.execute("SELECT COUNT(*) n, SUM(ok) ok_n FROM llm_analysis_run").fetchone()
+            return {"docs": out, "llm_runs": total_runs["n"], "llm_ok": total_runs["ok_n"],
+                    "nightly": nightly, "llm_recent": llm_recent}
+        finally:
+            conn.close()
+
+    @router.get("/klines/symbols")
+    def kline_symbols() -> dict[str, Any]:
+        """K 线可选标的下拉列表（分钟线有数据的）。"""
+        conn = ma_db.open_db(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT DISTINCT symbol FROM minute_bar ORDER BY symbol").fetchall()
+            daily = {r["symbol"] for r in conn.execute(
+                "SELECT DISTINCT symbol FROM minute_bar WHERE source='akshare_daily'").fetchall()}
+            return {"symbols": [{"symbol": r["symbol"],
+                                 "hasMinute": r["symbol"] not in daily}
+                                for r in rows]}
+        finally:
+            conn.close()
+
+    @router.get("/klines")
+    def klines(symbol: str, source: str = "akshare_minute", day: Optional[str] = None,
+               limit: int = 500, upto: Optional[str] = None) -> dict[str, Any]:
+        """K 线数据：分钟（按日过滤）或日线聚合。upto=虚拟此刻截断（服务端，RPL-012）。"""
+        import re as _re
+        if _re.fullmatch(r"\d{6}", symbol):   # 自动补交易所后缀
+            suffix = ".SH" if symbol[0] in ("6", "5") else ".SZ"
+            symbol = symbol + suffix
+        conn = ma_db.open_db(db_file)
+        try:
+            if source == "akshare_minute" and day:
+                if upto:
+                    rows = conn.execute(
+                        "SELECT bar_end_ts AS t, open, high, low, close, volume FROM minute_bar"
+                        " WHERE symbol = ? AND source = 'akshare_minute'"
+                        " AND bar_end_ts LIKE ? AND bar_end_ts <= ?"
+                        " ORDER BY bar_end_ts LIMIT ?",
+                        (symbol, f"{day}%", upto, limit)).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT bar_end_ts AS t, open, high, low, close, volume FROM minute_bar"
+                        " WHERE symbol = ? AND source = 'akshare_minute' AND bar_end_ts LIKE ?"
+                        " ORDER BY bar_end_ts LIMIT ?", (symbol, f"{day}%", limit)).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT bar_end_ts AS t, open, high, low, close, volume FROM minute_bar"
+                    " WHERE symbol = ? AND source = 'akshare_daily'"
+                    " ORDER BY bar_end_ts DESC LIMIT ?",
+                    (symbol, limit)).fetchall()
+                rows = list(reversed(rows))
+            return {"bars": [{"t": r["t"], "o": r["open"], "h": r["high"],
+                              "l": r["low"], "c": r["close"], "v": r["volume"]}
+                             for r in rows]}
+        finally:
+            conn.close()
+
+    @router.post("/rumors")
+    def forward_rumor(body: dict[str, Any],
+                      _auth: None = Depends(require_settings_write_auth)) -> dict[str, Any]:
+        """用户主动转发传闻（SOC-004）：进入 rumor_case，fact_status=unverified。"""
+        from src.market_assistant.social import ForwardedRumor, ingest_forwarded
+
+        conn = ma_db.open_db(db_file)
+        try:
+            case_id = ingest_forwarded(conn, ForwardedRumor(
+                text=body["text"], source_url=body.get("source_url", ""),
+                platform=body.get("platform", "user_forward"),
+                published_at=body.get("published_at")))
+            return {"case_id": case_id, "fact_status": "unverified"}
+        finally:
+            conn.close()
+
+    @router.get("/rumors")
+    def list_rumors(limit: int = 50) -> dict[str, Any]:
+        conn = ma_db.open_db(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT * FROM rumor_case ORDER BY created_at DESC LIMIT ?",
+                (limit,)).fetchall()
+            return {"rumors": [dict(r) for r in rows]}
+        finally:
+            conn.close()
+
+    @router.post("/rumors/{case_id}/reaction")
+    def rumor_reaction(case_id: str, body: dict[str, Any],
+                       _auth: None = Depends(require_settings_write_auth)) -> dict[str, Any]:
+        """RUM-002：记录市场反应（量/价），永不改变 fact_status。"""
+        from src.market_assistant.social import record_market_reaction
+
+        conn = ma_db.open_db(db_file)
+        try:
+            record_market_reaction(conn, case_id, body["reaction"], body["evidence_ts"])
+            return {"case_id": case_id, "market_reaction": body["reaction"],
+                    "fact_status_unchanged": True}
+        finally:
+            conn.close()
+
+    @router.get("/audit/funnel")
+    def audit_funnel(day: str, symbol: str = "600176.SH",
+                     strategy_id: str = "big_yang_hold_v1") -> dict[str, Any]:
+        """策略漏斗查询（§13.10）：阶段计数+原因码下钻。"""
+        from src.market_assistant.funnel import daily_funnel
+
+        conn = ma_db.open_db(db_file)
+        try:
+            return daily_funnel(conn, day, symbol, strategy_id)
+        finally:
+            conn.close()
+
+    @router.get("/audit/wakes")
+    def audit_wakes(run_id: str, limit: int = 100) -> dict[str, Any]:
+        """行情唤醒事件（wake_reason/NO_CHANGE/去重）。"""
+        conn = ma_db.open_db(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT wake_id, symbol, strategy_id, wake_reason, bar_ts, detail"
+                " FROM market_wake_event WHERE run_id=? ORDER BY bar_ts DESC LIMIT ?",
+                (run_id, limit)).fetchall()
+            return {"wakes": [dict(r) for r in rows]}
+        finally:
+            conn.close()
+
+    @router.get("/audit/validations")
+    def audit_validations() -> dict[str, Any]:
+        """分钟数据源验证状态（§4.7/§13.10）。"""
+        conn = ma_db.open_db(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT source_id, adapter_version, permission_status, actual_bar_count,"
+                " expected_bar_count, discrepancy_report, timestamp_convention,"
+                " volume_unit, status, checked_at FROM data_source_validation"
+                " ORDER BY checked_at DESC LIMIT 50").fetchall()
+            return {"validations": [dict(r) for r in rows]}
+        finally:
+            conn.close()
+
+    @router.get("/audit/trader-decisions")
+    def audit_trader(limit: int = 20) -> dict[str, Any]:
+        """Trader 决策审计：模板版本+实际渲染消息+上下文（AGT-004）。"""
+        import json as _json
+
+        conn = ma_db.open_db(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT snapshot_id, run_id, as_of, content_hash, created_at FROM"
+                " model_context_snapshot WHERE context_kind='trader_decision'"
+                " ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+            out = []
+            for r in rows:
+                full = conn.execute(
+                    "SELECT content_json FROM model_context_snapshot WHERE snapshot_id=?",
+                    (r["snapshot_id"],)).fetchone()
+                c = _json.loads(full["content_json"]) if full else {}
+                out.append({"snapshot_id": r["snapshot_id"], "run_id": r["run_id"],
+                            "template_version": c.get("template_version"),
+                            "decision": (c.get("output") or {}).get("decision"),
+                            "has_rendered_message": bool(c.get("rendered_message")),
+                            "content_hash": r["content_hash"]})
+            return {"decisions": out}
         finally:
             conn.close()
 

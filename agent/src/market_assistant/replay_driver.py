@@ -50,7 +50,14 @@ def run_session(
     prices: dict[str, Decimal],
     delay: AnalysisDelayModel = AnalysisDelayModel(),
     next_session: Optional[str] = None,
+    analyzer: Optional[object] = None,
+    history_closes: Optional[dict] = None,      # symbol -> 截至昨日的收盘序列（MA20 预热）
+    apply_technical_exit: bool = False,          # technical_baseline_v1：跌破 MA20 退出
+    chase_pct: "Decimal" = None,                 # 信号单追价比例（默认读配置口径 0.2%）
 ) -> dict:
+    if chase_pct is None:
+        from decimal import Decimal as _D
+        chase_pct = _D("0.002")
     """单个虚拟交易日的完整闭环。返回收盘对账结果。
 
     RPL-014：收盘对账不一致 → ReplayBlocked + 审计，流程不得继续。
@@ -59,12 +66,46 @@ def run_session(
     # 1. 虚拟开盘
     clock.advance_to(f"{session_date}T09:00:00+08:00")
     # 2. 当日可见文档/事件（gateway 已按 as_of 过滤未来数据）
-    visible_docs = gateway.documents("published_at LIKE ?", (f"{session_date}%",))
+    # 按 visible_at 归属交易日：盘后/非交易日公告在下一开市日 09:00 才可见（TIME-004）。
+    # visible_at 为 NULL（旧数据）时回退按发布日归属，防 NULL 被 LIKE 静默过滤。
+    visible_docs = gateway.documents(
+        "(visible_at LIKE ?) OR (visible_at IS NULL AND published_at LIKE ?)",
+        (f"{session_date}%", f"{session_date}%"))
     # 3. 信号→订单：decision_ts 必须 > 事件可见时间 + 延迟（引擎 PT-001 锚定）
+    analyzed = 0
     for d in visible_docs:
         dt = delay.decision_ts(d["visible_at"] or d["published_at"], clock)
-        # 信号/下单由调用方经 loop.on_signal 完成；此处只保证 decision_ts 已加延迟
         d["_decision_ts"] = dt
+        if analyzer is not None:
+            from .replay_analysis import analyze_document
+            sid = analyze_document(conn, d, analyzer, loop.cfg)
+            d["_signal_id"] = sid
+            if sid:
+                analyzed += 1
+    # 3b. 信号 → 保守订单（参考价=当日首 bar 开盘价；decision_ts 已含分析延迟）
+    ref_price = bars[0].open if bars else None
+    orders = 0
+    for d in visible_docs:
+        sid = d.get("_signal_id")
+        if sid and ref_price is not None:
+            cid = loop.on_signal(sid, session_date, ref_price,
+                                 decision_ts=d["_decision_ts"], chase_pct=chase_pct)
+            if cid:
+                orders += 1
+    # 3c. 技术基线退出（消息负责买，technical_baseline_v1 负责卖）。
+    # 决策只用截至昨日的收盘（无前视），挂单价=当日开盘价，当日 bar 撮合。
+    tech_exits = 0
+    if apply_technical_exit and history_closes:
+        from .technical import technical_exit_signal
+        today_open = bars[0].open if bars else None
+        for sym, hist in history_closes.items():
+            if engine.account.lots.total_qty(sym) <= 0 or today_open is None:
+                continue
+            tsid = technical_exit_signal(conn, sym, list(hist))
+            if tsid:
+                loop.on_signal(tsid, session_date, today_open,
+                               decision_ts=clock.virtual_now())
+                tech_exits += 1
     # 4. 当日 bar 喂给撮合引擎（gateway 已剔除未来 bar）
     for b in bars:
         engine.on_bar(b, session_date)
@@ -87,4 +128,5 @@ def run_session(
     if next_session is not None:
         clock.advance_session(next_session)
     return {"session": session_date, "nav": rec["nav"], "docs_seen": len(visible_docs),
+            "signals": analyzed, "orders": orders, "tech_exits": tech_exits,
             "delay_version": delay.version}

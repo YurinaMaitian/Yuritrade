@@ -54,6 +54,55 @@ class UniverseConfig(BaseModel):
         return v
 
 
+class MarketWatcherConfig(BaseModel):
+    """行情独立唤醒（v4 §17/§22）：无公告也能驱动决策。"""
+
+    completed_bar_only: bool = True
+    active_pool_bar_minutes: int = 1
+    trader_review_interval_minutes: int = 5
+    full_market_intraday_llm_scan: bool = False
+    llm_on_no_material_change: bool = False
+    no_change_status: str = "NO_CHANGE"
+    stale_quote_blocks_new_orders: bool = True
+    risk_review_priority: Literal["before_new_buy"] = "before_new_buy"
+
+
+class PriceActionPlaybooksConfig(BaseModel):
+    ma20_is_global_buy_gate: bool = False     # v4 指令 #11：禁止隐含统一门
+    parameters_are_development_seed: bool = True
+    big_yang_default_anchor: Literal["low"] = "low"
+    big_yang_confirmation_sessions: int = Field(default=3, ge=1)
+    annual_line_sessions: int = 250
+    monthly_partial_bar_as_final: bool = False
+    support_break_execution: str = "next_tradable_after_signal"
+    daily_profit_target_enabled: bool = False   # TECH-019：禁止频率/收益任务
+    daily_trade_quota_enabled: bool = False
+
+
+class TraderAgentConfig(BaseModel):
+    role: Literal["research_only"] = "research_only"
+    require_registered_playbook: bool = True
+    require_valid_signal: bool = True
+    require_system_entry_plan: bool = True
+    numeric_entry_zone_editable_by_llm: bool = False
+    direct_order_write_allowed: bool = False
+    real_order_write_allowed: bool = False
+    store_rendered_messages: bool = True
+    store_decision_context: bool = True
+    missing_actual_prompt_status: str = "NOT_TESTED"
+
+
+class SimulationLabConfig(BaseModel):
+    """模拟实验室（v3 §17）：三模式共用完整管线。"""
+
+    default_mode: Literal["historical_pit", "forward_paper", "synthetic_stress"] = "historical_pit"
+    modes: list[str] = ["historical_pit", "forward_paper", "synthetic_stress"]
+    share_full_pipeline_across_modes: bool = True
+    historical_real_qq_delivery: bool = False
+    scorecard_required: bool = True
+    allow_return_to_hide_failed_dimension: bool = False
+
+
 class ReplayConfig(BaseModel):
     """回放（v2 §17.2）。structured_extraction_only 为默认且唯一无标注模式。"""
 
@@ -112,6 +161,7 @@ class LlmConfig(BaseModel):
     structured_output_required: bool = True
     cache_by_content_prompt_model: bool = True
     cheap_max_output_tokens: int = Field(default=1200, ge=1)
+    thinking_enabled: bool = False   # 思维链模型开关（.env: CHEAP_MODEL_THINKING=1）；见 reasoning_caps
     strong_max_output_tokens: int = Field(default=4000, ge=1)
     daily_budget_cny: float = Field(default=20.0, gt=0)
     budget_exceeded_action: Literal["rules_only_and_alert"] = "rules_only_and_alert"
@@ -201,6 +251,10 @@ class AssistantConfig(BaseModel):
 
     universe: UniverseConfig = Field(default_factory=UniverseConfig)
     replay: ReplayConfig = Field(default_factory=ReplayConfig)
+    simulation_lab: SimulationLabConfig = Field(default_factory=SimulationLabConfig)
+    market_watcher: MarketWatcherConfig = Field(default_factory=MarketWatcherConfig)
+    price_action_playbooks: PriceActionPlaybooksConfig = Field(default_factory=PriceActionPlaybooksConfig)
+    trader_agent: TraderAgentConfig = Field(default_factory=TraderAgentConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     collection: CollectionConfig = Field(default_factory=CollectionConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
@@ -246,14 +300,33 @@ def default_config_path() -> Path:
 
 
 def load_config(path: Optional[Path] = None) -> AssistantConfig:
-    """从 YAML 加载配置；文件不存在时返回冻结默认值。"""
+    """从 YAML 加载配置；文件不存在时返回冻结默认值。
+
+    环境变量覆盖（.env 经 python-dotenv 进入 os.environ）：
+    - CHEAP_MODEL_THINKING=1/true → llm.thinking_enabled=True（思维链模型）
+    """
     cfg_path = path or default_config_path()
-    if not cfg_path.exists():
-        return AssistantConfig()
-    raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-    if not isinstance(raw, dict):
-        raise ConfigError(f"{cfg_path}: 顶层必须是 YAML mapping")
-    return AssistantConfig.model_validate(raw)
+    cfg = AssistantConfig()
+    if cfg_path.exists():
+        raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, dict):
+            raise ConfigError(f"{cfg_path}: 顶层必须是 YAML mapping")
+        cfg = AssistantConfig.model_validate(raw)
+    import os
+    if os.environ.get("CHEAP_MODEL_THINKING", "").lower() in ("1", "true", "yes"):
+        cfg.llm.thinking_enabled = True
+    _mt = os.environ.get("CHEAP_MODEL_MAX_TOKENS")
+    if _mt and _mt.isdigit():
+        cfg.llm.cheap_max_output_tokens = int(_mt)
+    return cfg
+
+
+def reasoning_caps(cfg: AssistantConfig) -> tuple[int, int]:
+    """(reasoning 字段上限, 总输出上限)。思维链模型的思维过程不计入
+    max_output_tokens，可以要更完整的分析；无思维链模型必须省着说。"""
+    if cfg.llm.thinking_enabled:
+        return 300, 1200
+    return 100, 400
 
 
 def validate_proposal(raw_yaml: str) -> list[str]:

@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 14
 
 # v6 迁移（对齐规格 v2）：证据链/时间戳/LLM 快照/回放与全市场表。
 # 既有表加列用幂等 ALTER；新表走 CREATE IF NOT EXISTS。
@@ -142,6 +142,167 @@ CREATE TABLE IF NOT EXISTS candidate_list (
 """
 
 # 既有表加列（v2 时间戳体系 R4 / 关系可知期 R5）
+# v8 迁移：模拟实验室合成事件与模式。
+_SCHEMA_V8 = """
+CREATE TABLE IF NOT EXISTS synthetic_event (
+    run_id      TEXT NOT NULL,
+    kind        TEXT NOT NULL,        -- rumor/halt/limit_up/limit_down/data_gap/late_data
+    symbol      TEXT NOT NULL,
+    visible_at  TEXT NOT NULL,        -- 虚拟释放时间
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    released    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (run_id, kind, symbol, visible_at)
+);
+"""
+
+# v9 迁移：社交检索包与传闻溯源（v3 §5.6）。
+_SCHEMA_V9 = """
+CREATE TABLE IF NOT EXISTS social_query_pack (
+    pack_id     TEXT PRIMARY KEY,
+    symbol      TEXT NOT NULL,
+    terms_json  TEXT NOT NULL,
+    valid_from  TEXT NOT NULL,
+    valid_to    TEXT,
+    version     INTEGER NOT NULL DEFAULT 1,
+    reviewed_by TEXT,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rumor_case (
+    case_id        TEXT PRIMARY KEY,
+    symbol         TEXT,
+    text           TEXT NOT NULL,
+    source_url     TEXT NOT NULL DEFAULT '',
+    platform       TEXT NOT NULL DEFAULT 'user_forward',
+    fact_status    TEXT NOT NULL DEFAULT 'unverified',  -- unverified/confirmed/denied/disputed
+    market_reaction TEXT NOT NULL DEFAULT 'none',        -- none/price/volume/price_and_volume
+    reaction_evidence_ts TEXT,
+    earliest_known_at TEXT NOT NULL DEFAULT '',
+    origin_kind    TEXT NOT NULL DEFAULT 'user_forward',
+    created_at     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS platform_capability (
+    platform    TEXT PRIMARY KEY,
+    status      TEXT NOT NULL,      -- approved/pending_review/rejected_no_bypass
+    note        TEXT NOT NULL DEFAULT '',
+    reviewer    TEXT,
+    reviewed_at TEXT
+);
+"""
+
+
+# v10 迁移：P6A 策略漏斗、行情唤醒与 EntryPlan（规格 v4 §8.6.6/§22/§16）。
+_SCHEMA_V10 = """
+CREATE TABLE IF NOT EXISTS strategy_funnel_daily (
+    day         TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    strategy_id TEXT NOT NULL,
+    stage       TEXT NOT NULL,   -- feature_ready/setup/trigger/entry_plan/proposal/risk/order/fill/no_fill
+    reason      TEXT,            -- 标准原因码（§8.6.6），成交/正常推进为 NULL
+    ref_id      TEXT,            -- 关联 signal/order/fill id
+    count       INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (day, symbol, strategy_id, stage, reason, ref_id)
+);
+
+CREATE TABLE IF NOT EXISTS market_wake_event (
+    wake_id     TEXT PRIMARY KEY,
+    run_id      TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    strategy_id TEXT NOT NULL,
+    wake_key    TEXT NOT NULL,
+    wake_reason TEXT NOT NULL,   -- SETUP_FORMED/ENTRY_ZONE_TOUCHED/SUPPORT_BROKEN/VOLUME_ANOMALY/PERIODIC_REVIEW/NO_CHANGE
+    bar_ts      TEXT,
+    detail      TEXT NOT NULL DEFAULT '{}',
+    created_at  TEXT NOT NULL,
+    UNIQUE (run_id, wake_key, bar_ts)
+);
+
+CREATE TABLE IF NOT EXISTS entry_plan (
+    entry_plan_id TEXT PRIMARY KEY,
+    signal_id     TEXT NOT NULL,
+    playbook_id   TEXT NOT NULL,
+    playbook_version TEXT NOT NULL,
+    symbol        TEXT NOT NULL,
+    side          TEXT NOT NULL,
+    zone_lower_raw TEXT NOT NULL,
+    zone_upper_raw TEXT NOT NULL,
+    trigger_definition TEXT NOT NULL DEFAULT '',
+    reference_price_raw TEXT NOT NULL DEFAULT '',
+    invalidation_price_raw TEXT,
+    valid_from    TEXT NOT NULL,
+    valid_until   TEXT NOT NULL,
+    order_type    TEXT NOT NULL DEFAULT 'limit',
+    order_ttl_minutes INTEGER NOT NULL DEFAULT 15,
+    max_chase_pct TEXT NOT NULL DEFAULT '0.002',
+    price_caliber TEXT NOT NULL DEFAULT 'raw',
+    feature_snapshot_hash TEXT NOT NULL DEFAULT '',
+    config_hash   TEXT NOT NULL DEFAULT '',
+    used          INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+);
+"""
+
+# v11 迁移：分钟数据源验证（规格 v4 §4.7 / MD 系列）。
+_SCHEMA_V11 = """
+CREATE TABLE IF NOT EXISTS data_source_validation (
+    validation_id   TEXT PRIMARY KEY,
+    source_id       TEXT NOT NULL,
+    adapter_version TEXT NOT NULL,
+    permission_status TEXT NOT NULL,     -- granted/denied/pending
+    sample_symbols  TEXT NOT NULL DEFAULT '[]',
+    sample_intervals TEXT NOT NULL DEFAULT '[]',
+    frequency       TEXT NOT NULL DEFAULT '',
+    expected_bar_count INTEGER,
+    actual_bar_count INTEGER,
+    discrepancy_report TEXT NOT NULL DEFAULT '',
+    timestamp_convention TEXT NOT NULL DEFAULT '',   -- bar_start/bar_end + tz
+    volume_unit     TEXT NOT NULL DEFAULT '',        -- share/lot
+    price_caliber   TEXT NOT NULL DEFAULT 'raw',
+    adjust_factor_version TEXT NOT NULL DEFAULT '',
+    available_at_semantics TEXT NOT NULL DEFAULT '',
+    evidence_hash   TEXT NOT NULL DEFAULT '',
+    checked_at      TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'not_tested'
+                    -- not_tested/passed_fixture/passed_sample/approved_forward/approved_archive/rejected/expired
+);
+"""
+
+
+_ALTER_V14 = [
+    ("signal", "run_id", "TEXT"),           # 信号归属实验（防跨实验串号）
+    ("document_event", "run_id", "TEXT"),
+]
+
+_ALTER_V13 = [
+    ("paper_order", "decision_id", "TEXT"),        # §10.6 订单必填决策引用
+    ("experiment_run", "strategy_id", "TEXT"),     # §21.10 可复现清单
+    ("experiment_run", "strategy_version", "TEXT"),
+    ("experiment_run", "config_hash", "TEXT"),
+    ("experiment_run", "code_commit", "TEXT"),
+    ("experiment_run", "universe_snapshot_id", "TEXT"),
+]
+
+_ALTER_V12 = [
+    ("experiment_run", "run_params", "TEXT"),   # JSON: symbols/pace/analyze/playbook/trader
+]
+
+_ALTER_V10 = [
+    ("paper_order", "reject_reason", "TEXT"),
+]
+
+
+_ALTER_V8 = [
+    ("experiment_run", "simulation_mode", "TEXT DEFAULT 'historical_pit'"),
+]
+
+
+_ALTER_V7 = [
+    ("experiment_run", "account_id", "TEXT"),
+]
+
 _ALTER_V6 = [
     ("official_document", "raw_bytes", "INTEGER"),
     ("official_document", "text_sha256", "TEXT"),
@@ -431,7 +592,27 @@ CREATE TABLE IF NOT EXISTS system_metric (
 """
 
 
+from contextvars import ContextVar
+
+_VIRTUAL_NOW: ContextVar = ContextVar("ma_virtual_now", default=None)
+
+
+def set_virtual_now(ts) -> None:
+    """回放期间把虚拟时间设为时间戳来源（影响 utcnow）。
+
+    前向/生产代码不得调用。实验结束必须 clear_virtual_now()。
+    """
+    _VIRTUAL_NOW.set(ts)
+
+
+def clear_virtual_now() -> None:
+    _VIRTUAL_NOW.set(None)
+
+
 def utcnow() -> str:
+    virtual = _VIRTUAL_NOW.get()
+    if virtual is not None:
+        return virtual
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
@@ -505,6 +686,64 @@ def migrate(conn: sqlite3.Connection) -> None:
             (6, utcnow()),
         )
         current = 6
+    if current < 7:
+        _apply_alters(conn, _ALTER_V7)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (7, utcnow()),
+        )
+        current = 7
+    if current < 8:
+        conn.executescript(_SCHEMA_V8)
+        _apply_alters(conn, _ALTER_V8)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (8, utcnow()),
+        )
+        current = 8
+    if current < 9:
+        conn.executescript(_SCHEMA_V9)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (9, utcnow()),
+        )
+        current = 9
+    if current < 10:
+        conn.executescript(_SCHEMA_V10)
+        _apply_alters(conn, _ALTER_V10)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (10, utcnow()),
+        )
+        current = 10
+    if current < 11:
+        conn.executescript(_SCHEMA_V11)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (11, utcnow()),
+        )
+        current = 11
+    if current < 12:
+        _apply_alters(conn, _ALTER_V12)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (12, utcnow()),
+        )
+        current = 12
+    if current < 13:
+        _apply_alters(conn, _ALTER_V13)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (13, utcnow()),
+        )
+        current = 13
+    if current < 14:
+        _apply_alters(conn, _ALTER_V14)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (14, utcnow()),
+        )
+        current = 14
     conn.commit()
 
 
@@ -523,8 +762,9 @@ def audit(
 
 
 def record_metric(conn: sqlite3.Connection, name: str, value: dict[str, Any]) -> None:
+    """指标快照按 (name, at) 幂等：同秒重复写入直接覆盖（回放快速连跑会撞秒）。"""
     conn.execute(
-        "INSERT INTO system_metric(name, at, value_json) VALUES (?, ?, ?)",
+        "INSERT OR REPLACE INTO system_metric(name, at, value_json) VALUES (?, ?, ?)",
         (name, utcnow(), json.dumps(value, ensure_ascii=False)),
     )
     conn.commit()

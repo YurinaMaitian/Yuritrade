@@ -1,0 +1,236 @@
+"""R3 前向交易 runner（规格 v4 §18 P7）：真实时间驱动的前向模拟。
+
+与回放共用撮合/风控/账目内核；差异只在数据源与时间：
+- bar_source() 注入：测试用脚本序列；生产用 akshare 分钟接口（东财→新浪回退，
+  遵守限流，未验证源按 MD-001 降级标记）；
+- now_fn() 注入：测试用脚本时钟；生产用墙钟；
+- 15:00 EOD：独立对账（阻断即冻结）+ NAV 快照 + Playbook 日扫 + 成绩单；
+- 09:15 盘前：读取 collect_live 攒的 visible 文档队列做事件分析（可选 LLM）。
+
+真实交易仍为零——所有订单只在模拟账户内撮合（SEC-001 不变）。
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Callable, Optional
+
+from .broker.engine import Bar, BrokerEngine
+from .config import AssistantConfig
+from .db import audit, utcnow
+from .pipeline import ForwardLoop
+from .timegate import TimeGate
+
+
+@dataclass
+class ForwardState:
+    current_day: Optional[str] = None
+    running: bool = True
+    sessions: int = 0
+    blocked: bool = False
+    playbook_signals: int = 0
+
+
+class ForwardRunner:
+    def __init__(self, conn: sqlite3.Connection, cfg: AssistantConfig,
+                 engine: BrokerEngine, loop: ForwardLoop,
+                 analyzer: Optional[object] = None,
+                 playbook: str = ""):
+        self.conn = conn
+        self.cfg = cfg
+        self.engine = engine
+        self.loop = loop
+        self.analyzer = analyzer
+        self.playbook = playbook
+        self.state = ForwardState()
+        self.gate = TimeGate(conn)
+
+    # -- 主循环 -------------------------------------------------------------
+
+    def step(self, now_iso: str, bars: dict[str, Bar]) -> None:
+        """单步：bar 撮合 + EOD 检测。now_iso 为虚拟或墙钟 ISO。"""
+        st = self.state
+        day = now_iso[:10]
+        if st.current_day is None:
+            st.current_day = day
+        if day != st.current_day:
+            self._eod(st.current_day)
+            st.current_day = day
+        for sym, b in bars.items():
+            self.engine.on_bar(b, day)
+        if now_iso[11:16] >= "15:00" and now_iso[:16] != getattr(self, "_last_eod", ""):
+            self._eod(day)
+            self._last_eod = now_iso[:16]
+
+    def _eod(self, day: str) -> None:
+        st = self.state
+        prices = self._last_prices()
+        try:
+            self.loop.end_of_day(day, prices)
+            st.sessions += 1
+        except ArithmeticError as exc:
+            st.blocked = True
+            audit(self.conn, "forward_eod_blocked", actor="forward",
+                  detail={"day": day, "cause": str(exc)})
+            raise
+        if self.playbook == "big_yang":
+            from .playbook_runner import run_day, record_fill_or_nofill, STRATEGY_ID
+            from .playbook_bigyang import DailyBar
+            for sym in prices:
+                hist = self._daily_hist(sym, day)
+                if len(hist) < 21:
+                    continue
+                nxt = self.gate.next_session(day)
+                next_open = None
+                if nxt:
+                    row = self.conn.execute(
+                        "SELECT open FROM minute_bar WHERE symbol=? AND source='akshare_daily'"
+                        " AND bar_end_ts LIKE ? ORDER BY bar_end_ts LIMIT 1",
+                        (sym, f"{nxt}%")).fetchone()
+                    next_open = Decimal(str(row["open"])) if row else None
+                out = run_day(self.conn, self.engine, sym, hist, day, next_open)
+                st.playbook_signals += out.get("signals", 0)
+                record_fill_or_nofill(self.conn, day, sym, self.engine)
+        from .scorecard import compute_scorecard, assert_gate, ScorecardError
+        sc = compute_scorecard(self.conn, "forward")
+        try:
+            assert_gate(sc)
+        except ScorecardError as exc:
+            st.blocked = True
+            audit(self.conn, "forward_scorecard_blocked", actor="forward",
+                  detail={"day": day, "cause": str(exc)})
+
+    # -- 数据 ---------------------------------------------------------------
+
+    _prices_cache: dict = {}
+
+    def _last_prices(self) -> dict[str, Decimal]:
+        return dict(self._prices_cache)
+
+    def note_prices(self, bars: dict[str, Bar]) -> None:
+        for sym, b in bars.items():
+            self._prices_cache[sym] = b.close
+
+    def premarket_analysis(self, day: str, now_iso: str,
+                           analyzer, collector=None) -> int:
+        """盘前事件队列：处理 visible_at <= now 且未分析过的文档。
+        供 collect_live 周末/隔夜攒的料在开盘前完成分析与信号。
+        返回新信号数。"""
+        if getattr(self, "_premarket_done", None) == day:
+            return 0
+        if now_iso[11:16] < "09:15":
+            return 0
+        from .replay_analysis import analyze_document
+        rows = self.conn.execute(
+            "SELECT * FROM official_document WHERE visible_at <= ?"
+            " AND doc_id NOT IN (SELECT doc_id FROM document_event)",
+            (now_iso,)).fetchall()
+        n = 0
+        for r in rows:
+            sid = analyze_document(self.conn, dict(r), analyzer, self.cfg)
+            if sid:
+                sig = self.conn.execute(
+                    "SELECT symbol, direction FROM signal WHERE signal_id=?",
+                    (sid,)).fetchone()
+                if sig and int(sig["direction"]) > 0:
+                    ref = self._prices_cache.get(sig["symbol"])
+                    if ref is not None:
+                        self.loop.on_signal(sid, day, ref,
+                                            decision_ts=now_iso)
+                        n += 1
+        self._premarket_done = day
+        audit(self.conn, "forward_premarket", actor="forward",
+              detail={"day": day, "docs": len(rows), "signals": n})
+        return n
+
+    def _daily_hist(self, symbol: str, day: str):
+        from .playbook_bigyang import DailyBar
+        rows = self.conn.execute(
+            "SELECT * FROM minute_bar WHERE symbol=? AND source='akshare_daily'"
+            " AND bar_end_ts < ? ORDER BY bar_end_ts",
+            (symbol, f"{day}T00:00:00+08:00")).fetchall()
+        hist = [DailyBar(r["bar_end_ts"][:10], Decimal(r["open"]), Decimal(r["high"]),
+                         Decimal(r["low"]), Decimal(r["close"]), int(r["volume"]))
+                for r in rows]
+        # 当日聚合（forward 模式：当日分钟 bar 已在库——由调用方先落库再 step）
+        today = self.conn.execute(
+            "SELECT * FROM minute_bar WHERE symbol=? AND source='akshare_forward'"
+            " AND bar_end_ts LIKE ? ORDER BY bar_end_ts",
+            (symbol, f"{day}%")).fetchall()
+        if today:
+            o = Decimal(today[0]["open"]); c = Decimal(today[-1]["close"])
+            h = max(Decimal(r["high"]) for r in today)
+            l = min(Decimal(r["low"]) for r in today)
+            v = sum(int(r["volume"]) for r in today)
+            hist.append(DailyBar(day, o, h, l, c, v))
+        return hist
+
+
+def real_bar_source(symbols: list[str],
+                    minute_fetcher=None,
+                    db_conn: Optional[sqlite3.Connection] = None) -> Callable[[], dict[str, Bar]]:
+    """生产数据源：取最新 1 分钟 bar（东财→新浪回退，遵守限流），
+    新 bar 落 minute_bar(source='akshare_forward') 后返回 {symbol: Bar}。
+    minute_fetcher 注入用于测试；生产用 akshare。"""
+
+    def _fetch(symbol6: str):
+        import akshare as ak
+        try:
+            df = ak.stock_zh_a_hist_min_em(symbol=symbol6, period="1",
+                                           start_date="2099-01-01 00:00",
+                                           end_date="2099-01-01 00:00", adjust="")
+        except Exception:
+            prefix = "sh" if symbol6[0] in ("6", "5") else "sz"
+            _fn = getattr(ak, "stock_zh_a_hist_min_sina", None) or getattr(ak, "stock_zh_a_minute")
+            try:
+                df = _fn(symbol=prefix + symbol6, period="1", adjust="")
+            except TypeError:
+                df = _fn(symbol=prefix + symbol6, period="1")
+        return df
+
+    fetcher = minute_fetcher or _fetch
+
+    def source() -> dict[str, Bar]:
+        out: dict[str, Bar] = {}
+        for s6 in symbols:
+            sym = s6 + (".SH" if s6[0] in ("6", "5") else ".SZ")
+            try:
+                df = fetcher(s6)
+                if df is None or len(df) == 0:
+                    continue
+                cols = {c.lower(): c for c in df.columns}
+                tcol = cols.get("时间") or cols.get("time") or cols.get("day")
+                n_new = 0
+                latest = None
+                for _, row in df.iterrows():
+                    ts = str(row[tcol]).replace(" ", "T").replace("/", "-")
+                    if "+" not in ts:
+                        ts += "+08:00"
+                    b = Bar(symbol=sym, source_ts=ts,
+                            open=Decimal(str(row[cols.get("open") or cols.get("开盘")])),
+                            high=Decimal(str(row[cols.get("high") or cols.get("最高")])),
+                            low=Decimal(str(row[cols.get("low") or cols.get("最低")])),
+                            close=Decimal(str(row[cols.get("close") or cols.get("收盘")])),
+                            volume=int(row[cols.get("volume") or cols.get("成交量")]))
+                    if db_conn is not None:
+                        cur = db_conn.execute(
+                            "INSERT OR IGNORE INTO minute_bar(symbol, source, bar_end_ts,"
+                            " open, high, low, close, volume, price_caliber, is_final)"
+                            " VALUES (?,?,?,?,?,?,?,?, 'raw', 1)",
+                            (sym, "akshare_forward", ts, str(b.open), str(b.high),
+                             str(b.low), str(b.close), b.volume))
+                        if cur.rowcount:
+                            n_new += 1
+                    latest = b
+                if db_conn is not None and n_new:
+                    db_conn.commit()
+                if latest is not None:
+                    out[sym] = latest
+            except Exception as exc:
+                if db_conn is not None:
+                    audit(db_conn, "forward_bar_failed", actor="forward",
+                          detail={"symbol": s6, "error": str(exc)[:200]})
+        return out
+    return source

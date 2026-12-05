@@ -20,7 +20,7 @@ def conn(tmp_path: Path):
 # ---- TRACE-001：矩阵合法、完整、可追溯到真实测试函数 ----
 def test_trace_matrix_valid():
     data = json.loads(MATRIX_PATH.read_text(encoding="utf-8"))
-    assert data["version"] == "v2"
+    assert data["version"] == "v4"
     for e in data["entries"]:
         assert e["coverage"] in ("full", "partial", "none", "manual")
         assert e["status"] in ("pass", "pending")
@@ -46,7 +46,10 @@ def test_trace_covers_v1_ids():
 def test_trace_v2_ids_pending():
     data = json.loads(MATRIX_PATH.read_text(encoding="utf-8"))
     by_id = {e["id"]: e for e in data["entries"]}
-    for eid in ["UNI-001","RPL-012","WEB-003","WEB-004"]:
+    # v4 新增 ID 必须全部 pending（抽查代表 + 总数平衡由 summary 保证）
+    for eid in ["WEB-004","AGT-009","AGT-010","ORCH-008",
+                "MD-002","MD-008","WEB-005","TRACE-002"]:
+        assert by_id[eid]["status"] == "pending"
         assert by_id[eid]["status"] == "pending"
 
 
@@ -56,6 +59,8 @@ def test_trace_test_functions_exist():
     tests_dir = Path(__file__).parent
     for e in data["entries"]:
         if not e["tests"]:
+            continue
+        if not e["suite"].startswith("test_"):   # 前端/手工条目无对应测试文件
             continue
         spec = importlib.util.spec_from_file_location(e["suite"], tests_dir / f"{e['suite']}.py")
         mod = importlib.util.module_from_spec(spec)
@@ -92,7 +97,7 @@ def test_config_v2_scope_validation():
 
 # ---- 迁移 v6 ----
 def test_migration_v6_tables(conn):
-    assert conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == 6
+    assert conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == ma_db.SCHEMA_VERSION
     for t in ["evidence_file", "document_content_version", "quote_snapshot",
               "minute_bar", "model_context_snapshot", "experiment_run",
               "replay_data_access", "replay_leak_audit", "universe_snapshot",

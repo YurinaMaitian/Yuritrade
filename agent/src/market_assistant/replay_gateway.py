@@ -204,7 +204,8 @@ class ExperimentError(Exception):
 def create_experiment(conn: sqlite3.Connection, interval: str, label: str,
                       db_path: str, evidence_root: str, budget_cny: str,
                       llm_mode: str = "structured_extraction_only",
-                      mode: str = "historical_replay") -> str:
+                      mode: str = "historical_replay",
+                      account_id: str = "") -> str:
     """创建回放实验；RPL-009：同模式批次内区间不得重叠。"""
     for r in conn.execute(
             "SELECT run_id, replay_interval FROM experiment_run WHERE mode = ?"
@@ -213,12 +214,20 @@ def create_experiment(conn: sqlite3.Connection, interval: str, label: str,
             raise ExperimentError(
                 f"RPL-009 区间重叠：{r['replay_interval']} vs {interval}（{r['run_id']}）")
     run_id = str(uuid.uuid4())
+    import subprocess as _sp
+    try:
+        code_commit = _sp.run(["git", "rev-parse", "HEAD"], capture_output=True,
+                              text=True, timeout=5).stdout.strip()[:12]
+    except Exception:
+        code_commit = "unknown"
+    strategy_id = mode if mode not in ("historical_replay",) else "replay"
     conn.execute(
         "INSERT INTO experiment_run(run_id, mode, label, replay_interval, clock_mode,"
-        " db_path, evidence_root, budget_cny, llm_mode, status, created_at)"
-        " VALUES (?,?,?,?, 'virtual', ?,?,?,?, 'created', ?)",
+        " db_path, evidence_root, budget_cny, llm_mode, status, created_at, account_id,"
+        " strategy_id, code_commit)"
+        " VALUES (?,?,?,?, 'virtual', ?,?,?,?, 'created', ?, ?, ?, ?)",
         (run_id, mode, label, interval, db_path, evidence_root, budget_cny,
-         llm_mode, "wall-ts"))
+         llm_mode, "wall-ts", account_id, strategy_id, code_commit))
     conn.commit()
     return run_id
 

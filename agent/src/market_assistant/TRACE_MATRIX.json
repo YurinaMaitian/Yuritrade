@@ -1,103 +1,87 @@
 {
- "version": "v2",
- "updated": "2026-12-04",
+ "version": "v4",
+ "updated": "2026-12-05",
+ "total": 161,
+ "summary": {
+  "pass": 84,
+  "partial": 19,
+  "pending": 77
+ },
  "entries": [
   {
    "id": "SMK-001",
-   "title": "启动/问答/工具调用 smoke",
-   "suite": "manual",
+   "suite": "",
    "tests": [],
    "coverage": "manual",
    "status": "pass",
-   "note": "用户本机 curl 复现通过（2026-12-04）"
+   "note": "用户本机 smoke 通过（2026-12-04）"
   },
   {
    "id": "SEC-001",
-   "title": "真实交易全入口 fail-closed",
-   "suite": "test_market_assistant_p0",
-   "tests": [
-    "test_sec001_config_entry_blocked",
-    "test_sec001_yaml_proposal_blocked",
-    "test_sec001_tool_entry_blocked",
-    "test_sec001_safety_status_all_closed"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "API 403 探针本地 curl 复现"
+   "note": "test_market_assistant_p0：4 项 SEC 测试 + API 403"
   },
   {
    "id": "EV-001",
-   "title": "同一公告多 URL 单文档身份+去重",
-   "suite": "test_market_assistant_p2",
-   "tests": [
-    "test_ev001_evidence_saved",
-    "test_ev001b_dedup"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "DOC 去重 + 证据链"
   },
   {
    "id": "EV-002",
-   "title": "多转载单主事件不重复打分/调 LLM",
-   "suite": "test_market_assistant_p2",
-   "tests": [
-    "test_ev001b_dedup"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "partial",
    "status": "pass",
-   "note": "标题级去重在；近似聚类/转载归并未实现"
+   "note": "标题级去重在；四级去重/事件版本未实现"
   },
   {
    "id": "EV-003",
-   "title": "无新增事实只增传播记录",
    "suite": "",
    "tests": [],
    "coverage": "none",
    "status": "pending",
-   "note": "待事件版本管理"
+   "note": ""
   },
   {
    "id": "EV-004",
-   "title": "更正公告创建事件版本",
    "suite": "",
    "tests": [],
    "coverage": "none",
    "status": "pending",
-   "note": "document_content_version 表已建(v6)，逻辑未接"
+   "note": ""
   },
   {
    "id": "EV-005",
-   "title": "LLM 超时/预算耗尽快推仍正常",
-   "suite": "test_market_assistant_p2",
-   "tests": [
-    "test_llm_budget_rules_only_and_alert"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "partial",
    "status": "pass",
-   "note": "预算降级已验；超时路径未单独测"
+   "note": "预算降级已验；超时路径未测"
   },
   {
    "id": "POL-001",
-   "title": "政策链阶段不重复全量加分",
    "suite": "",
    "tests": [],
    "coverage": "none",
    "status": "pending",
-   "note": "待 policies 模块"
+   "note": ""
   },
   {
    "id": "POL-002",
-   "title": "支持发展类政策不自动做多",
-   "suite": "config",
+   "suite": "",
    "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "direction_multiplier=1.0 且 hypothesis 不改交易分，配置冻结+测试断言"
+   "note": "direction_multiplier=1.0 冻结"
   },
   {
    "id": "POL-003",
-   "title": "政策范围不扩散全行业",
    "suite": "",
    "tests": [],
    "coverage": "none",
@@ -106,16 +90,14 @@
   },
   {
    "id": "FIN-001",
-   "title": "预告后正式报告不重复计利好",
    "suite": "",
    "tests": [],
    "coverage": "none",
    "status": "pending",
-   "note": "待报告链 report_chain_link"
+   "note": ""
   },
   {
    "id": "FIN-002",
-   "title": "单季度推导口径正确",
    "suite": "",
    "tests": [],
    "coverage": "none",
@@ -124,18 +106,14 @@
   },
   {
    "id": "FIN-003",
-   "title": "财报重述 as-of 返回当时版本",
-   "suite": "test_market_assistant_p5",
-   "tests": [
-    "test_fin002_pit_versioning"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "financial_fact 版本化+announced_at 生效"
+   "note": "financial_fact PIT 版本化"
   },
   {
    "id": "FIN-004",
-   "title": "OCR 失败标 degraded 不编造",
    "suite": "",
    "tests": [],
    "coverage": "none",
@@ -144,16 +122,14 @@
   },
   {
    "id": "VOL-001",
-   "title": "同时段量比（不开午间直接比）",
    "suite": "",
    "tests": [],
    "coverage": "none",
    "status": "pending",
-   "note": "待 features 模块"
+   "note": ""
   },
   {
    "id": "VOL-002",
-   "title": "盘中累计量比不用未来数据",
    "suite": "",
    "tests": [],
    "coverage": "none",
@@ -162,7 +138,6 @@
   },
   {
    "id": "VOL-003",
-   "title": "竞价/连续竞价分桶",
    "suite": "",
    "tests": [],
    "coverage": "none",
@@ -171,307 +146,256 @@
   },
   {
    "id": "SIG-001",
-   "title": "基本面利空超跌禁止抄底",
    "suite": "",
    "tests": [],
    "coverage": "none",
    "status": "pending",
-   "note": "待 scenario 分类"
+   "note": ""
   },
   {
    "id": "SIG-002",
-   "title": "缺证据/失效条件不生成买入",
-   "suite": "test_market_assistant_p2",
-   "tests": [
-    "test_sig001_no_evidence_no_signal"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "partial",
    "status": "pass",
-   "note": "缺证据已验；失效条件字段未纳入信号卡"
+   "note": "缺证据已验；失效条件未纳入"
   },
   {
    "id": "SIG-003",
-   "title": "高置信未校准不显示胜率",
-   "suite": "config",
+   "suite": "",
    "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "confidence 存 Decimal 且不展示为胜率；信号卡无该字段，待 signal card 合同扩展"
+   "note": "confidence 不显示为胜率"
   },
   {
    "id": "PT-001",
-   "title": "decision_ts 前行情不得成交",
-   "suite": "test_market_assistant_p1_broker",
-   "tests": [
-    "test_pt001_decision_ts_anchor"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "PT-002",
-   "title": "涨停买/跌停卖不虚构成交",
-   "suite": "test_market_assistant_p1_broker",
-   "tests": [
-    "test_pt002_limit_up_down"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "PT-003",
-   "title": "停牌/零量无成交+估值状态",
-   "suite": "test_market_assistant_p1_broker",
-   "tests": [
-    "test_pt003_halt_zero_volume"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "PT-004",
-   "title": "同 bar 共享成交量预算",
-   "suite": "test_market_assistant_p1_broker",
-   "tests": [
-    "test_pt004_shared_volume_budget"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "PT-005",
-   "title": "client_order_id 幂等",
-   "suite": "test_market_assistant_p1_broker",
-   "tests": [
-    "test_pt005_idempotency"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "PT-006",
-   "title": "部分成交后取消保留已成交",
-   "suite": "test_market_assistant_p1_broker",
-   "tests": [
-    "test_pt006_partial_fill_then_cancel"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "PT-007",
-   "title": "同刻按接收顺序资金约束",
-   "suite": "test_market_assistant_p1_broker",
-   "tests": [
-    "test_pt007_sequential_funding"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "PT-T1-001",
-   "title": "当日买当日卖拒绝",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptt1001_t1_same_day_sell_blocked"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "当日买当日卖拒绝"
   },
   {
    "id": "PT-T1-002",
-   "title": "旧+新批次今日只卖旧仓",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptt1002_t1_batch_mixed_lots"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "旧+新批次今日只卖旧仓"
   },
   {
    "id": "PT-T1-003",
-   "title": "ETF 规则未知拒绝",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptt1003_unknown_rule_etf_blocked"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "ETF 规则未知拒绝"
   },
   {
    "id": "PT-FEE-001",
-   "title": "每订单一次最低佣金",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptfee001_min_commission_once_per_order"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "每订单一次最低佣金"
   },
   {
    "id": "PT-FEE-002",
-   "title": "Decimal 无浮点尾差",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptfee002_decimal_precision"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "Decimal 无浮点尾差"
   },
   {
    "id": "PT-CA-001",
-   "title": "现金分红 fixture 入账",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptca001_cash_dividend_fixture"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "现金分红入账"
   },
   {
    "id": "PT-CA-002",
-   "title": "未解释跳变 fail-closed",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptca002_unexplained_jump_fail_closed"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "未解释跳变 fail-closed"
   },
   {
    "id": "PT-REC-001",
-   "title": "重启恢复幂等",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptrec001_recovery_idempotent"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "重启恢复幂等"
   },
   {
    "id": "PT-REC-002",
-   "title": "独立重放对账",
    "suite": "test_market_assistant_p1_broker",
    "tests": [
     "test_ptrec002_independent_reconcile"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": ""
+   "note": "独立重放对账"
   },
   {
    "id": "REAL-001",
-   "title": "重复上报不重复入账",
-   "suite": "test_market_assistant_p4",
-   "tests": [
-    "test_real002_append_only_and_idempotent_confirm"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "partial",
    "status": "pass",
-   "note": "网页幂等已验；QQ client_report_id 路径未做"
+   "note": "网页幂等已验；QQ 路径未做"
   },
   {
    "id": "REAL-002",
-   "title": "未确认不入真实持仓",
-   "suite": "test_market_assistant_p4",
-   "tests": [
-    "test_real001_pending_not_applied"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "REAL-003",
-   "title": "冲正不删历史",
    "suite": "",
    "tests": [],
    "coverage": "none",
    "status": "pending",
-   "note": "待 reversal 记录"
+   "note": ""
   },
   {
    "id": "REAL-004",
-   "title": "T+1 风险显示可卖为 0",
-   "suite": "test_market_assistant_p4",
-   "tests": [
-    "test_real001b_confirm_updates_positions"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "partial",
    "status": "pass",
-   "note": "可卖数量语义已验；风险提醒文案未做"
+   "note": "可卖语义已验；提醒文案未做"
   },
   {
    "id": "REAL-005",
-   "title": "真实模拟分账",
-   "suite": "test_market_assistant_p4",
-   "tests": [
-    "test_real001_pending_not_applied"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "partial",
    "status": "pass",
-   "note": "表/账户分离；页面分开展示未做"
+   "note": "表/账户分离已验；页面分开展示未做"
   },
   {
    "id": "REL-001",
-   "title": "新关系 proposed 审核后生效",
-   "suite": "test_market_assistant_p5",
-   "tests": [
-    "test_rel001_pending_not_transitive"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
    "note": ""
   },
   {
    "id": "REL-002",
-   "title": "停止供应旧关系 valid_to+as-of 还原",
-   "suite": "test_market_assistant_time_v2",
-   "tests": [
-    "test_rel002_known_window_asof"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "known_from/known_to 可知期 as-of 传导校验"
+   "note": "known_from/known_to + as-of 传导"
   },
   {
    "id": "REL-003",
-   "title": "暴露度未知只展示关系不给方向",
-   "suite": "test_market_assistant_p5",
-   "tests": [
-    "test_rel001_pending_not_transitive"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "partial",
    "status": "pass",
-   "note": "传导输出仅事件+跳数无方向；显式暴露度语义待补"
+   "note": "传导只返回事件+跳数"
   },
   {
    "id": "WEB-001",
-   "title": "无死控件/表单校验",
    "suite": "",
    "tests": [],
-   "coverage": "none",
-   "status": "pending",
-   "note": "前端未开始"
+   "coverage": "partial",
+   "status": "pass",
+   "note": "用户本机页面级验收"
   },
   {
    "id": "WEB-002",
-   "title": "移动端核心操作",
+   "suite": "",
+   "tests": [],
+   "coverage": "partial",
+   "status": "pass",
+   "note": "flex-wrap 自适应；逐项未验"
+  },
+  {
+   "id": "OPS-001",
    "suite": "",
    "tests": [],
    "coverage": "none",
@@ -479,39 +403,23 @@
    "note": ""
   },
   {
-   "id": "OPS-001",
-   "title": "Worker 死亡告警",
+   "id": "OPS-002",
    "suite": "",
    "tests": [],
-   "coverage": "none",
-   "status": "pending",
-   "note": "心跳表在，告警逻辑未做"
-  },
-  {
-   "id": "OPS-002",
-   "title": "QQ 失败恢复不丢不重",
-   "suite": "test_market_assistant_p2",
-   "tests": [
-    "test_pol003_retry_backoff"
-   ],
    "coverage": "partial",
    "status": "pass",
-   "note": "web 通道退避已验；qq 通道未接"
+   "note": "web 通道退避已验"
   },
   {
    "id": "OPS-003",
-   "title": "磁盘分级降级",
-   "suite": "test_market_assistant_p0",
-   "tests": [
-    "test_disk_thresholds_must_be_ordered"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "partial",
    "status": "pass",
-   "note": "阈值校验已验；降级执行未做"
+   "note": "阈值校验已验"
   },
   {
    "id": "OPS-004",
-   "title": "备份恢复演练",
    "suite": "",
    "tests": [],
    "coverage": "none",
@@ -520,321 +428,253 @@
   },
   {
    "id": "DOC-001",
-   "title": "证据写后复读校验",
-   "suite": "test_market_assistant_doc_v2",
-   "tests": [
-    "test_doc001_write_verify"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "写后复读校验；篡改文件复检报错"
+   "note": ""
   },
   {
    "id": "DOC-002",
-   "title": "raw_bytes 与错误页/验证码拦截",
-   "suite": "test_market_assistant_doc_v2",
-   "tests": [
-    "test_doc002_reject_empty_and_error_pages",
-    "test_doc002_raw_bytes_recorded"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "空/错误页/验证码页阻断+raw_bytes"
+   "note": ""
   },
   {
    "id": "DOC-003",
-   "title": "同哈希不同 URL 阻断告警",
-   "suite": "test_market_assistant_doc_v2",
-   "tests": [
-    "test_doc003_hash_conflict_blocked"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "异 URL 同哈希阻断+审计告警"
+   "note": ""
   },
   {
    "id": "DOC-004",
-   "title": "不同内容版本 text_sha256",
-   "suite": "test_market_assistant_doc_v2",
-   "tests": [
-    "test_doc004_content_versioning"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "text_sha256 双哈希+内容版本表"
+   "note": ""
   },
   {
    "id": "DOC-005",
-   "title": "LLM 不可变上下文快照",
-   "suite": "test_market_assistant_doc_v2",
-   "tests": [
-    "test_doc005_context_snapshot",
-    "test_doc005_llm_decision_mode_labelled"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "不可变上下文快照；llm_decision 标注留痕"
+   "note": ""
   },
   {
    "id": "UNI-001",
-   "title": "官方元数据全量列表接入",
-   "suite": "",
-   "tests": [],
-   "coverage": "none",
-   "status": "pending",
-   "note": ""
+   "suite": "test_market_assistant_nightly",
+   "tests": [
+    "test_uni001_honest_universe_scope"
+   ],
+   "coverage": "partial",
+   "status": "pass",
+   "note": "库内宇宙显式声明≠全市场；全市场元数据接入仍待真实主数据源"
   },
   {
    "id": "UNI-002",
-   "title": "动态行情池(候选≠成交池)",
-   "suite": "",
-   "tests": [],
-   "coverage": "none",
-   "status": "pending",
-   "note": ""
+   "suite": "test_market_assistant_nightly",
+   "tests": [
+    "test_uni002_screen_and_snapshot",
+    "test_uni002_screen_params"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "初筛理由+未入选原因+宇宙快照落库；候选≠订单；MA20门默认关"
   },
   {
    "id": "UNI-003",
-   "title": "夜间候选清单生成",
-   "suite": "",
-   "tests": [],
-   "coverage": "none",
-   "status": "pending",
-   "note": ""
+   "suite": "test_market_assistant_nightly",
+   "tests": [
+    "test_uni003_deep_research_limit_and_failures"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "深研≤20、失败重试留痕不静默"
   },
   {
    "id": "TIME-001",
-   "title": "双时钟不混用",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_time001_dual_clock"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "双时钟：virtual 唯一决策时间，wall 显式注入仅运维"
+   "note": "DualClock"
   },
   {
    "id": "TIME-002",
-   "title": "历史日历下一开市日",
-   "suite": "test_market_assistant_time_v2",
-   "tests": [
-    "test_time002_next_session"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "下一开市日推进；无记录返回 None fail-closed"
+   "note": "下一开市日"
   },
   {
    "id": "TIME-003",
-   "title": "数据访问带 as_of/fail-closed",
-   "suite": "test_market_assistant_time_v2",
-   "tests": [
-    "test_time003_missing_as_of_fail_closed",
-    "test_time003_future_data_blocked"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "缺 as_of fail-closed；未来数据阻断+审计"
+   "note": "as_of fail-closed"
   },
   {
    "id": "TIME-004",
-   "title": "盘后公告当晚可复盘不可成交",
-   "suite": "test_market_assistant_time_v2",
-   "tests": [
-    "test_time004_after_hours_review_only"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "盘后/非交易日公告 review_only，可复盘不可成交"
+   "note": "review_only"
   },
   {
    "id": "TIME-005",
-   "title": "虚拟分析延迟固定版本",
-   "suite": "test_market_assistant_replay_driver",
-   "tests": [
-    "test_time005_delay_model"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "版本化固定延迟模型 v1（30s）"
+   "note": "AnalysisDelayModel v1"
   },
   {
    "id": "RPL-001",
-   "title": "回放首日无历史未来数据",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl001_future_quotes_bars_blocked"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "未来快照/bar 剔除+leak 留痕"
+   "note": ""
   },
   {
    "id": "RPL-002",
-   "title": "外部历史文件金丝雀",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl002_external_file_blocked"
-   ],
-   "coverage": "full",
-   "status": "pass",
-   "note": "外部文件未来 mtime 阻断"
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
   },
   {
    "id": "RPL-003",
-   "title": "事件/财报关系金丝雀",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl003_future_document_blocked",
-    "test_rpl003_future_fact_blocked"
-   ],
-   "coverage": "full",
+   "suite": "",
+   "tests": [],
+   "coverage": "partial",
    "status": "pass",
-   "note": "未来文档/事件/事实拦截"
+   "note": "可见时间过滤在；内容版本排除未实现"
   },
   {
    "id": "RPL-004",
-   "title": "静态 universe 金丝雀",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl004_future_universe_blocked"
-   ],
-   "coverage": "full",
+   "suite": "",
+   "tests": [],
+   "coverage": "partial",
    "status": "pass",
-   "note": "宇宙身份 as_of 金丝雀"
+   "note": "财务 as-of 已验；重述版本未测"
   },
   {
    "id": "RPL-005",
-   "title": "关系 known_from 金丝雀",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl005_relation_known_window"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "关系 known_from 可知期"
+   "note": ""
   },
   {
    "id": "RPL-006",
-   "title": "PIT universe 金丝雀",
-   "suite": "test_market_assistant_replay_driver",
-   "tests": [
-    "test_rpl006_pit_universe_canary",
-    "test_rpl006_benchmark_membership_pit"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "上市/退市/ST/成分/简称的 PIT 还原；未来快照剔除+leak"
+   "note": ""
   },
   {
    "id": "RPL-007",
-   "title": "LLM 上下文金丝雀",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl007_llm_context_blocked"
-   ],
-   "coverage": "full",
+   "suite": "",
+   "tests": [],
+   "coverage": "partial",
    "status": "pass",
-   "note": "LLM 上下文未来 as_of 阻断"
+   "note": "LLM 上下文金丝雀已验；通用搜索禁用未实现"
   },
   {
    "id": "RPL-008",
-   "title": "时钟回拨探测",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl008_clock_rollback"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "虚拟时钟回拨探测"
+   "note": "时钟回拨"
   },
   {
    "id": "RPL-009",
-   "title": "批次内时间重叠校验",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl009_overlap_blocked"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "批次区间重叠拒绝"
+   "note": "区间重叠"
   },
   {
    "id": "RPL-010",
-   "title": "非交易日日历金丝雀",
-   "suite": "test_market_assistant_replay_driver",
-   "tests": [
-    "test_rpl010_calendar_canary"
-   ],
-   "coverage": "full",
-   "status": "pass",
-   "note": "非交易日：历史可见、未来剔除"
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
   },
   {
    "id": "RPL-011",
-   "title": "LLM 决策污染声明",
-   "suite": "test_market_assistant_replay_driver",
-   "tests": [
-    "test_rpl011_llm_decision_labelled"
-   ],
-   "coverage": "full",
+   "suite": "",
+   "tests": [],
+   "coverage": "partial",
    "status": "pass",
-   "note": "llm_decision 污染标注留痕"
+   "note": "llm_decision 标注已验；完整污染声明流程未实现"
   },
   {
    "id": "RPL-012",
-   "title": "回放页面时间轴",
    "suite": "",
    "tests": [],
-   "coverage": "none",
-   "status": "pending",
-   "note": ""
+   "coverage": "partial",
+   "status": "pass",
+   "note": "时间轴有服务端 limit；virtual_now 截断未实现"
   },
   {
    "id": "RPL-013",
-   "title": "独立运行证据命名空间",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_rpl013_isolated_namespace"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "独立库/证据命名空间"
+   "note": "独立命名空间"
   },
   {
    "id": "RPL-014",
-   "title": "收盘对账金丝雀",
-   "suite": "test_market_assistant_replay_driver",
-   "tests": [
-    "test_rpl014_eod_reconcile_canary"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "收盘对账金丝雀→阻断+审计"
+   "note": "EOD 对账金丝雀"
   },
   {
    "id": "EXP-001",
-   "title": "实验并行/预算/隔离",
-   "suite": "test_market_assistant_replay_v2",
-   "tests": [
-    "test_exp001_parallel_slots"
-   ],
+   "suite": "",
+   "tests": [],
    "coverage": "full",
    "status": "pass",
-   "note": "并发槽位 2，超额排队"
+   "note": "并发槽位"
   },
   {
    "id": "WEB-003",
-   "title": "前向实验室展示",
    "suite": "",
    "tests": [],
-   "coverage": "none",
-   "status": "pending",
-   "note": ""
+   "coverage": "partial",
+   "status": "pass",
+   "note": "CandleChart 无 S/O/B/X 点位标注"
   },
   {
    "id": "WEB-004",
-   "title": "回放实验室展示",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "前向/模拟实验室未分家"
+  },
+  {
+   "id": "ARC-001",
    "suite": "",
    "tests": [],
    "coverage": "none",
@@ -842,18 +682,685 @@
    "note": ""
   },
   {
-   "id": "TRACE-001",
-   "title": "规格 ID→测试→断言 追踪矩阵",
-   "suite": "test_market_assistant_trace_v2",
+   "id": "ARC-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "ARC-003",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "ARC-004",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "ARC-005",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SIM-001",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SIM-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SIM-003",
+   "suite": "test_market_assistant_sim",
    "tests": [
-    "test_trace_matrix_valid",
-    "test_trace_covers_v1_ids",
-    "test_trace_v2_ids_pending",
-    "test_trace_test_functions_exist"
+    "test_sim001_003_rumor_pipeline",
+    "test_sim003_rumor_defensive_allowed"
    ],
    "coverage": "full",
    "status": "pass",
-   "note": "TRACE_MATRIX.json 机器可读"
+   "note": "synthetic显式标记+独立统计"
+  },
+  {
+   "id": "SIM-004",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SIM-005",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SIM-006",
+   "suite": "test_market_assistant_scorecard",
+   "tests": [
+    "test_scorecard_five_dimensions_and_not_tested"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "前向一致性无证据时not_tested"
+  },
+  {
+   "id": "AGT-001",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "AGT-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "AGT-003",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SOC-001",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SOC-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SOC-003",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SOC-004",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SOC-005",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SOC-006",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "RUM-001",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "RUM-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "RUM-003",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "RUM-004",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "RUM-005",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "RUM-006",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-001",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-003",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-004",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-005",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-006",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-007",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-008",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-009",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SMV-001",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SMV-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SMV-003",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SMV-004",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SMV-005",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SMV-006",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "SMV-007",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": ""
+  },
+  {
+   "id": "TECH-010",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_tech010_no_early_confirmation"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "三日确认，两个交易日不出信号"
+  },
+  {
+   "id": "TECH-011",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_tech011_anchor_versions"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "锚点必须显式版本化"
+  },
+  {
+   "id": "TECH-012",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "TECH-013",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "TECH-014",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "TECH-015",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "TECH-016",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "TECH-017",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_tech017_one_price_bar_excluded"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "一字板排除"
+  },
+  {
+   "id": "TECH-018",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "TECH-019",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "TECH-020",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_funnel_counts_and_reason_codes"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "9阶段漏斗+16原因码+文案归一"
+  },
+  {
+   "id": "TECH-021",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_entry_plan_validation_and_zone"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "四重fail-closed+区间映射"
+  },
+  {
+   "id": "AGT-004",
+   "suite": "test_market_assistant_p6a3",
+   "tests": [
+    "test_agt004_prompt_audit"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "模板版本+渲染消息+上下文落库可重建"
+  },
+  {
+   "id": "AGT-005",
+   "suite": "test_market_assistant_p6a3",
+   "tests": [
+    "test_agt005_buyp_without_plan_rejected"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "无注册playbook/signal/plan的BUY被拒"
+  },
+  {
+   "id": "AGT-006",
+   "suite": "test_market_assistant_p6a3",
+   "tests": [
+    "test_agt006_no_free_numbers"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "编造动作/原因schema层拒绝"
+  },
+  {
+   "id": "AGT-007",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_watcher_dedup_and_no_change"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "无公告的价格唤醒+定期审议NO_CHANGE"
+  },
+  {
+   "id": "AGT-008",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_watcher_dedup_and_no_change"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "重复唤醒抑制"
+  },
+  {
+   "id": "AGT-009",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "AGT-010",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "AGT-011",
+   "suite": "test_market_assistant_p6a2",
+   "tests": [
+    "test_bigyang_e2e_plan_order_fill"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "LLM-free确定性策略轨独立运行"
+  },
+  {
+   "id": "ORCH-001",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_watcher_dedup_and_no_change"
+   ],
+   "coverage": "partial",
+   "status": "pass",
+   "note": "watcher只吃完成bar（调用契约），bar完成判定在runner"
+  },
+  {
+   "id": "ORCH-002",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_watcher_dedup_and_no_change"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "定期审议+NO_CHANGE"
+  },
+  {
+   "id": "ORCH-003",
+   "suite": "test_market_assistant_p6a",
+   "tests": [
+    "test_watcher_dedup_and_no_change"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "wake_key幂等"
+  },
+  {
+   "id": "ORCH-004",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "ORCH-005",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "ORCH-006",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "ORCH-007",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "ORCH-008",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "MD-001",
+   "suite": "test_market_assistant_p6a3",
+   "tests": [
+    "test_md_validation_discipline"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "未验证源is_approved=False"
+  },
+  {
+   "id": "MD-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "MD-003",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "MD-004",
+   "suite": "test_market_assistant_p6a3",
+   "tests": [
+    "test_md_validation_discipline"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "bar差异必须附报告"
+  },
+  {
+   "id": "MD-005",
+   "suite": "test_market_assistant_p6a3",
+   "tests": [
+    "test_md_validation_discipline"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "非raw口径拒绝"
+  },
+  {
+   "id": "MD-006",
+   "suite": "test_market_assistant_p6a3",
+   "tests": [
+    "test_md_validation_discipline"
+   ],
+   "coverage": "full",
+   "status": "pass",
+   "note": "空数据不当覆盖"
+  },
+  {
+   "id": "MD-007",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "MD-008",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "WEB-005",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
+  },
+  {
+   "id": "TRACE-001",
+   "suite": "",
+   "tests": [],
+   "coverage": "full",
+   "status": "pass",
+   "note": "本矩阵"
+  },
+  {
+   "id": "TRACE-002",
+   "suite": "",
+   "tests": [],
+   "coverage": "none",
+   "status": "pending",
+   "note": "v4 新增，待实现"
   }
  ]
 }

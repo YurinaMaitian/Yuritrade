@@ -1,0 +1,92 @@
+"""R3 前向交易 CLI：周一开盘起持续运行（Ctrl+C 停止）。
+
+用法（周日晚上先把 collect_live 挂起攒料，周一 09:15 前启动）：
+  $env:MARKET_ASSISTANT_DB = "D:\replay\run-001\assistant-replay.db"
+  python -m src.market_assistant.scripts.forward_live --symbols 600176,000823,515880 \
+      --analyze --playbook big_yang --interval 30
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import time
+from decimal import Decimal
+from pathlib import Path
+
+from ..broker.engine import BrokerEngine, PaperAccount
+from ..config import load_config
+from ..db import open_db, utcnow
+from ..forward import ForwardRunner, real_bar_source
+from ..pipeline import ForwardLoop
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--symbols", required=True)
+    ap.add_argument("--analyze", action="store_true", help="盘前 LLM 事件分析")
+    ap.add_argument("--playbook", choices=["", "big_yang"], default="")
+    ap.add_argument("--interval", type=int, default=30, help="轮询秒数")
+    ap.add_argument("--account-id", default="forward-main")
+    ap.add_argument("--include-candidates", action="store_true",
+                    help="把最近夜间候选清单的标的并入观察池（UNI 接线）")
+    args = ap.parse_args()
+
+    cfg = load_config()
+    if not os.environ.get("MARKET_ASSISTANT_DB"):
+        print("!! 未设置 MARKET_ASSISTANT_DB")
+    conn = open_db(Path(os.environ.get("MARKET_ASSISTANT_DB",
+                                      Path.home() / ".vibe-trading" / "assistant.db")))
+    analyzer = None
+    if args.analyze:
+        from ..llm.analyzer import Analyzer
+        from ..llm.client import openai_compatible_client
+        analyzer = Analyzer(conn, call_llm=openai_compatible_client(),
+                            daily_budget_cny=Decimal(str(cfg.llm.daily_budget_cny)),
+                            model_env=cfg.llm.cheap_model_env,
+                            max_output_tokens=int(cfg.llm.cheap_max_output_tokens))
+        print(f"LLM 分析：{cfg.replay.llm_mode}，日预算 ¥{cfg.llm.daily_budget_cny}")
+
+    symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
+    if args.include_candidates:
+        rows = conn.execute(
+            "SELECT DISTINCT symbol FROM candidate_list WHERE source='nightly_screen'"
+            " AND list_date >= date('now','-3 day')").fetchall()
+        for r in rows:
+            s6 = r["symbol"][:6]
+            if s6 not in symbols:
+                symbols.append(s6)
+        if rows:
+            print(f"夜间候选并入观察池 +{len(rows)}: {symbols}")
+    acct = PaperAccount(args.account_id, Decimal(str(cfg.paper.initial_cash)))
+    engine = BrokerEngine(acct, max_order_volume_ratio=Decimal(str(cfg.paper.max_order_volume_ratio)),
+                          order_ttl_minutes=int(cfg.paper.order_ttl_minutes))
+    loop = ForwardLoop(conn, engine, cfg)
+    fr = ForwardRunner(conn, cfg, engine, loop, analyzer=analyzer, playbook=args.playbook)
+    src = real_bar_source(symbols, db_conn=conn)
+    print(f"R3 前向启动：{symbols}，间隔 {args.interval}s；模拟交易，真实自动交易禁用")
+
+    try:
+        while fr.state.running:
+            now = utcnow()
+            day = now[:10]
+            if analyzer is not None and now[11:16] >= "09:15" and now[11:16] < "09:30":
+                n = fr.premarket_analysis(day, now, analyzer)
+                if n:
+                    print(f"[盘前] {day} 事件信号 {n} 个")
+            bars = src()
+            if bars:
+                fr.note_prices(bars)
+                fr.step(now, bars)
+            if fr.state.blocked:
+                print("!! 状态阻断（对账/成绩单），暂停推进；检查审计后重启")
+                break
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print("停止")
+    print(f"会话 {fr.state.sessions} 天，Playbook 信号 {fr.state.playbook_signals}，"
+          f"blocked={fr.state.blocked}")
+
+
+if __name__ == "__main__":
+    main()

@@ -19,6 +19,10 @@ class LimitBlocked(Exception):
     """统一实验参数拦截（single_order/single_name/gross_exposure/daily_new_buy）。"""
 
 
+def q2v(x: Decimal) -> Decimal:
+    return x.quantize(Decimal("0.01"))
+
+
 def _d(x) -> Decimal:
     return x if isinstance(x, Decimal) else Decimal(str(x))
 
@@ -26,10 +30,15 @@ def _d(x) -> Decimal:
 class ForwardLoop:
     """把活跃信号转成保守限价单，并在收盘时快照 NAV。"""
 
-    def __init__(self, conn: sqlite3.Connection, engine: BrokerEngine, cfg: AssistantConfig):
+    def __init__(self, conn: sqlite3.Connection, engine: BrokerEngine, cfg: AssistantConfig,
+                 account_conn: Optional[sqlite3.Connection] = None):
+        """conn=共享主库（事件/信号/审计）；account_conn=实验私有账户库
+        （A3/§17 independent_database_per_run：订单/成交/净值只写私有库，
+        展示用副本在收盘后同步回主库）。缺省同库（前向/测试路径）。"""
         self.conn = conn
         self.engine = engine
         self.cfg = cfg
+        self.acct_conn = account_conn or conn
 
     # -- 限额 -------------------------------------------------------------
 
@@ -73,7 +82,10 @@ class ForwardLoop:
 
     def on_signal(self, signal_id: str, trade_date: str,
                   reference_price: Decimal,
-                  decision_ts: Optional[str] = None) -> Optional[str]:
+                  decision_ts: Optional[str] = None,
+                  chase_pct: Decimal = Decimal("0")) -> Optional[str]:
+        """chase_pct：追价比例（买=ref*(1+p)，卖=ref*(1-p)），提高限价单成交率。
+        上限受 max_chase_distance_atr 纪律约束的研究参数，实验内固定。"""
         """方向 +1 买入 / -1 卖出 / 0 不动作。返回 client_order_id 或 None。"""
         s = self.conn.execute("SELECT * FROM signal WHERE signal_id = ?",
                               (signal_id,)).fetchone()
@@ -88,31 +100,75 @@ class ForwardLoop:
             if qty <= 0:
                 return None
             cid = f"sig:{signal_id}"
+            plan_id = self._make_event_plan(signal_id, s["symbol"], "buy", px,
+                                            chase_pct, trade_date)
+            limit = self._plan_limit(plan_id, "buy", px, chase_pct)
             order = self.engine.submit(OrderRequest(
                 client_order_id=cid, symbol=s["symbol"], side="buy", quantity=qty,
-                order_type="limit", limit_price=px,
+                order_type="limit", limit_price=limit,
                 decision_ts=decision_ts or utcnow()), trade_date)
             self._link(order, signal_id)
+            self._tag_decision(order, signal_id)
             return cid if order.status != "rejected" else None
         if int(s["direction"]) < 0:
             sellable = acct.lots.available(s["symbol"], trade_date)
             if sellable <= 0:
                 return None
             cid = f"sig:{signal_id}"
+            plan_id = self._make_event_plan(signal_id, s["symbol"], "sell", px,
+                                            chase_pct, trade_date)
+            limit = self._plan_limit(plan_id, "sell", px, chase_pct)
             order = self.engine.submit(OrderRequest(
                 client_order_id=cid, symbol=s["symbol"], side="sell", quantity=sellable,
-                order_type="limit", limit_price=px,
+                order_type="limit", limit_price=limit,
                 decision_ts=decision_ts or utcnow()), trade_date)
             self._link(order, signal_id)
+            self._tag_decision(order, signal_id)
             return cid if order.status != "rejected" else None
         return None
+
+    def _make_event_plan(self, signal_id: str, symbol: str, side: str,
+                         ref_price: Decimal, chase_pct: Decimal, trade_date: str) -> str:
+        """event_v1 注册 Playbook 的确定性入场区间（指令 #12：数值只能代码生成）。"""
+        from .entry_plan import create_plan
+        spread = chase_pct if chase_pct > 0 else Decimal("0.002")
+        if side == "buy":
+            lo = q2v(ref_price * (Decimal(1) - 2 * spread))
+            hi = q2v(ref_price * (Decimal(1) + spread))
+        else:
+            lo = q2v(ref_price * (Decimal(1) - spread))
+            hi = q2v(ref_price * (Decimal(1) + 2 * spread))
+        return create_plan(
+            self.conn, signal_id=signal_id, playbook_id="event_v1",
+            playbook_version="v1", symbol=symbol, side=side,
+            zone_lower=lo, zone_upper=hi, invalidation=None,
+            valid_until=f"{trade_date}T15:30:00+08:00",
+            feature_snapshot_hash=f"evt:{signal_id[:12]}",
+            config_hash="event_v1:chase2/1",
+            order_ttl_minutes=int(self.engine.order_ttl_minutes),
+            max_chase_pct=spread)
+
+    def _plan_limit(self, plan_id: str, side: str, ref_price: Decimal,
+                    chase_pct: Decimal) -> Decimal:
+        from .entry_plan import load_plan, zone_limit_price
+        plan = load_plan(self.conn, plan_id)
+        base = (ref_price * (Decimal(1) + chase_pct) if side == "buy"
+                else ref_price * (Decimal(1) - chase_pct))
+        return zone_limit_price(plan, side, q2v(base))
+
+    def _tag_decision(self, order, signal_id: str) -> None:
+        """A4：订单必须关联 decision_id（§10.6）。"""
+        if order.status != "rejected":
+            self.acct_conn.execute("UPDATE paper_order SET decision_id=? WHERE order_id=?",
+                                   (f"dec:{signal_id[:12]}", order.order_id))
+            self.acct_conn.commit()
 
     def _link(self, order, signal_id: str) -> None:
         if order.status == "rejected":
             return
         # 引擎订单在内存中、收盘才落库：先占位插入带 signal_id 的行，
         # save_account 的 upsert 只更新 status/updated_at，不覆盖 signal_id。
-        self.conn.execute(
+        self.acct_conn.execute(
             "INSERT OR IGNORE INTO paper_order(order_id, client_order_id, account_id,"
             " signal_id, decision_id, symbol, side, order_type, quantity, limit_price,"
             " decision_ts, status, receive_seq, created_at, updated_at)"
@@ -131,15 +187,15 @@ class ForwardLoop:
         if not rec["cash_ok"]:
             audit(self.conn, "eod_blocked_cash_mismatch", detail={"date": trade_date})
             raise ArithmeticError("收盘对账失败：现金不一致，当日推进阻断")
-        self.conn.execute(
+        self.acct_conn.execute(
             "INSERT OR REPLACE INTO nav_snapshot(account_id, at, nav, cash,"
             " positions_value, incomplete) VALUES (?,?,?,?,?,?)",
             (self.engine.account.account_id, trade_date, str(rec["nav"]),
              str(rec["cash"]), str(rec["positions_value"]),
              1 if rec["valuation_incomplete"] else 0))
-        self.conn.commit()
+        self.acct_conn.commit()
         from .broker.store import save_account
-        save_account(self.conn, self.engine.account)
+        save_account(self.acct_conn, self.engine.account)
         record_metric(self.conn, "eod_nav", {"date": trade_date, "nav": str(rec["nav"])})
         return rec
 

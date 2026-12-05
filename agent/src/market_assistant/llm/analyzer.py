@@ -100,9 +100,12 @@ class Analyzer:
         output: Optional[dict] = None
         ok = False
         error = ""
-        for attempt in range(2):                 # 结构化失败重试一次
+        retry_note = ("\n\n（上一次回答被截断或格式错误。本次只输出 JSON 对象本身，"
+                      "一行完成，总字数不超过 200 字，不要任何其他文字。）")
+        for attempt in range(2):                 # 结构化失败重试一次（带更强提醒）
             try:
-                output, cost = self.call_llm(self.model_env, prompt, self.max_output_tokens)
+                p = prompt if attempt == 0 else prompt + retry_note
+                output, cost = self.call_llm(self.model_env, p, self.max_output_tokens)
                 self._validate(output, schema)
                 ok = True
                 break
