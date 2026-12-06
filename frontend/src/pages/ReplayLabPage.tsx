@@ -15,7 +15,7 @@ export default function ReplayLabPage() {
   const [events, setEvents] = useState<any[]>([]);
   const [msg, setMsg] = useState("");
   const [form, setForm] = useState({ replay_interval: "[2026-11-02,2026-12-01)", label: "", budget_cny: "20", llm_mode: "structured_extraction_only", simulation_mode: "historical_pit",
-    symbols: "600176,000823,515880", pace: "0.2", analyze: true, playbook: "", trader: false, preset: "", custom_events: "", initial_cash: "100000" });
+    symbols: "600176,000823,515880", pace: "0.2", analyze: true, playbook: "", trader: false, trader_interval: "0", preset: "", custom_events: "", initial_cash: "100000" });
   const [busy, setBusy] = useState(false);
 
   const act = (runId: string, action: string) => {
@@ -131,6 +131,12 @@ export default function ReplayLabPage() {
           <label className="flex items-center gap-1">
             <input type="checkbox" checked={form.trader} onChange={(e) => setForm({ ...form, trader: e.target.checked })} />
             Trader 审议</label>
+          {form.trader && (
+            <label className="flex items-center gap-1">审议间隔(虚拟分钟,0=仅事件)
+              <input type="number" min="0" step="1" value={form.trader_interval ?? "0"}
+                onChange={(e) => setForm({ ...form, trader_interval: e.target.value })}
+                className={input} style={{ width: "5.5rem" }} />
+            </label>)}
           {form.simulation_mode === "synthetic_stress" && (
             <label className="flex items-center gap-1">剧本
               <select value={form.preset} onChange={(e) => setForm({ ...form, preset: e.target.value })} className={input}>

@@ -50,7 +50,8 @@
       "researchLab": "Prüfen Sie Kosten, fixierte Parameter außerhalb der Stichprobe, Faktordefinitionen und gespeicherte Belege.",
       "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
       "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
-      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail.",
+      "liveWorkbench": "Live Workbench"
     },
     "instructions": {
       "reports": "Bitte den Assistenten zuerst um einen Strategie-Backtest und öffne hier die Ergebnisse. Im Chat erstellte PDFs und andere Dokumente lädst du in der ursprünglichen Unterhaltung herunter.",

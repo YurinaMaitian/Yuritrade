@@ -44,7 +44,8 @@
       "researchLab": "거래 비용, 고정 매개변수의 표본 외 성과, 팩터 정의와 저장된 증거를 검증합니다.",
       "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
       "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
-      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail.",
+      "liveWorkbench": "Live Workbench"
     },
     "instructions": {
       "reports": "먼저 도우미에게 전략 백테스트를 요청한 후 여기에서 결과를 엽니다. 대화에서 생성한 PDF 등은 원래 대화에서 다운로드하세요.",

@@ -9,6 +9,8 @@ import pytest
 from src.market_assistant import db as ma_db
 from src.market_assistant.sources.collector import Collector, RawDocument, dedup_key
 from src.market_assistant.notifications import outbox as ma_outbox
+
+ma_outbox._PUSH_MODE = "all"   # dispatcher 机制测试：绕过推送开关（开关本身有专项测试）
 from src.market_assistant.llm import analyzer as ma_analyzer
 from src.market_assistant import signals as ma_signals
 
@@ -89,9 +91,10 @@ def test_pol002_dispatcher(conn):
     ma_outbox.enqueue(conn, "web", "t1", "b1", "k1")
     ma_outbox.enqueue(conn, "qq", "t2", "b2", "k2")        # 未接入通道
     r = disp.dispatch_pending()
-    assert r.sent == 1 and r.failed == 1 and sent == ["t1"]
-    # 失败通道置 failed 不无限重试
-    assert conn.execute("SELECT status FROM notification WHERE dedup_key='k2'").fetchone()[0] == "failed"
+    # v13 §14.2：通道未接入冻结 pending（deferred），不标 failed——QQ
+    # 恢复后按优先级重试，不丢消息（OPS-002）
+    assert r.sent == 1 and r.failed == 0 and r.deferred == 1 and sent == ["t1"]
+    assert conn.execute("SELECT status FROM notification WHERE dedup_key='k2'").fetchone()[0] == "pending"
 
 
 def test_pol003_retry_backoff(conn):

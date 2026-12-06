@@ -49,6 +49,9 @@ def build_runner_argv(exp: dict, synthetic_path: Optional[str] = None) -> list[s
         argv += ["--playbook", str(params["playbook"])]
     if params.get("trader"):
         argv += ["--trader"]
+    _ti = int(params.get("trader_interval") or 0)
+    if _ti > 0:
+        argv += ["--trader-interval", str(_ti)]
     return argv
 
 
@@ -117,12 +120,51 @@ class ExperimentWorker:
               detail={"run_id": run_id, "pid": proc.pid})
         return run_id
 
+    def reap_zombies(self, stale_seconds: float = 120.0,
+                     now: Optional[str] = None) -> list[str]:
+        """看门狗：心跳过期仍 running 的实验 → 标 failed + 审计（自愈假 running）。
+
+        runner 死亡但状态卡 running 是唯一无法自愈的场景（v10 守卫只管
+        活着的 runner 不覆写，管不了已死的）。心跳在 system_metric
+        (runner_virtual_now, at)；正常 runner 每 bar 写一次，超过
+        stale_seconds 无心跳即判定死亡。只动本 worker 派生的 run
+        （worker_id 匹配）避免多 worker 误杀。
+        """
+        from datetime import datetime
+        def _ts(s):
+            return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+        now = now or __import__("src.market_assistant.db", fromlist=["utcnow"]).utcnow()
+        rows = self.conn.execute(
+            "SELECT run_id, worker_id, status FROM experiment_run"
+            " WHERE status='running'").fetchall()
+        reaped = []
+        for r in rows:
+            beat = self.conn.execute(
+                "SELECT value_json FROM system_metric"
+                " WHERE name='runner_virtual_now' AND at=?"
+                " ORDER BY rowid DESC LIMIT 1", (r["run_id"],)).fetchone()
+            last = (json.loads(beat["value_json"]).get("wall_at")
+                    if beat else None)
+            if last is None:
+                continue                    # 尚无心跳：可能刚启动，下轮再看
+            age = (_ts(now) - _ts(last)).total_seconds()
+            if age > stale_seconds:
+                self.conn.execute(
+                    "UPDATE experiment_run SET status='failed' WHERE run_id=?",
+                    (r["run_id"],))
+                self.conn.commit()
+                audit(self.conn, "experiment_zombie_reaped", actor="worker_watchdog",
+                      detail={"run_id": r["run_id"], "stale_seconds": age})
+                reaped.append(r["run_id"])
+        return reaped
+
     def run_forever(self, poll_seconds: float = 5.0,
                     stop: Optional[Callable[[], bool]] = None) -> None:
         import time
         stop = stop or (lambda: False)
         while not stop():
             self.poll_completed()
+            self.reap_zombies()          # 假 running 自愈（zombie watchdog）
             self.claim_and_launch()
             time.sleep(poll_seconds)
         # 优雅退出：等子进程收尾

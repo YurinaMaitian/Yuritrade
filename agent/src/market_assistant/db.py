@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 26
 
 # v6 迁移（对齐规格 v2）：证据链/时间戳/LLM 快照/回放与全市场表。
 # 既有表加列用幂等 ALTER；新表走 CREATE IF NOT EXISTS。
@@ -270,6 +270,240 @@ CREATE TABLE IF NOT EXISTS data_source_validation (
 );
 """
 
+
+_SCHEMA_V18 = """
+CREATE TABLE IF NOT EXISTS premarket_plan (
+    plan_id        TEXT PRIMARY KEY,
+    plan_date      TEXT NOT NULL,
+    focus_symbols  TEXT NOT NULL,          -- JSON [symbol]
+    trigger_conditions TEXT NOT NULL,      -- JSON [{symbol, condition, invalid_if}]
+    invalid_conditions TEXT NOT NULL,      -- JSON
+    plan_note      TEXT,
+    created_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS intraday_decision (
+    decision_id    TEXT PRIMARY KEY,
+    plan_date      TEXT NOT NULL,
+    symbol         TEXT NOT NULL,
+    signal_id      TEXT,
+    inputs_json    TEXT NOT NULL,          -- 当时输入快照（不可变）
+    action         TEXT NOT NULL,          -- observe/buy/sell/hold
+    order_id       TEXT,
+    created_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS postmarket_review (
+    review_id      TEXT PRIMARY KEY,
+    plan_date      TEXT NOT NULL,
+    plan_vs_actual_json TEXT NOT NULL,     -- 盘前计划与实际信号差异
+    fills_json     TEXT NOT NULL,          -- 成交/未成交/风控拒绝/费用
+    account_compare_json TEXT,             -- 基准/技术-only/消息 对照
+    event_followup_json  TEXT,             -- 政策/财报/公司事件后续
+    infra_issues_json    TEXT,             -- 采集延迟/重复聚类/实体错误/模型成本
+    user_deviation_json  TEXT,             -- 真实成交与系统建议偏离
+    next_day_plan        TEXT,
+    created_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_note (
+    note_id        TEXT PRIMARY KEY,
+    plan_date      TEXT NOT NULL,
+    content        TEXT NOT NULL,
+    source         TEXT NOT NULL DEFAULT 'user',   -- user / social_opinion
+    created_at     TEXT NOT NULL
+);
+"""
+
+_SCHEMA_V20 = """
+CREATE TABLE IF NOT EXISTS style_profile (
+    style_profile_id   TEXT PRIMARY KEY,
+    version            INTEGER NOT NULL,
+    name               TEXT NOT NULL,
+    user_confirmed_at  TEXT,               -- 用户确认后才生效（STY-003）
+    allowed_playbook_ids TEXT NOT NULL,    -- JSON [playbook_id]
+    excluded_playbook_ids TEXT NOT NULL,   -- JSON
+    max_gross_exposure   TEXT NOT NULL,    -- Decimal 字符串
+    max_single_name_exposure TEXT NOT NULL,
+    valid_from         TEXT NOT NULL,
+    valid_to           TEXT,
+    parent_version_id  TEXT,
+    created_at         TEXT NOT NULL
+);
+"""
+
+_SCHEMA_V21 = """
+CREATE TABLE IF NOT EXISTS model_role_binding (
+    binding_id TEXT PRIMARY KEY,
+    role       TEXT NOT NULL,             -- cheap_worker/trader_fast/reviewer_strong
+    model_env  TEXT NOT NULL,
+    model_name TEXT NOT NULL,             -- 环境变量实际值（用户候选名先记待验证）
+    bound_at   TEXT NOT NULL,
+    revoked_at TEXT
+);
+"""
+
+_SCHEMA_V22 = """
+CREATE TABLE IF NOT EXISTS discovery_item (
+    discovery_id        TEXT PRIMARY KEY,
+    adapter_id          TEXT NOT NULL,      -- dailyhot / rsshub:<route>
+    adapter_version     TEXT NOT NULL,
+    route_id            TEXT NOT NULL,      -- 白名单内路由
+    source_item_id      TEXT NOT NULL,
+    canonical_url       TEXT,
+    title               TEXT NOT NULL,
+    raw_payload_hash    TEXT NOT NULL,
+    source_published_at TEXT,               -- 可空（热榜常无可靠时间）
+    first_seen_at       TEXT NOT NULL,
+    retrieved_at        TEXT NOT NULL,
+    official_event_id   TEXT,               -- 追溯到官方原文后回填
+    fact_status         TEXT NOT NULL DEFAULT 'unverified',
+    coverage_flags      TEXT NOT NULL DEFAULT '{}',
+    UNIQUE (adapter_id, source_item_id)
+);
+"""
+
+_SCHEMA_V23 = """
+CREATE TABLE IF NOT EXISTS topic_watch (
+    topic_id             TEXT PRIMARY KEY,
+    title                TEXT NOT NULL,
+    terms_json           TEXT NOT NULL,
+    related_symbols_json TEXT NOT NULL DEFAULT '[]',
+    status               TEXT NOT NULL DEFAULT 'active',
+    priority             TEXT NOT NULL DEFAULT 'p2',
+    created_at           TEXT NOT NULL
+);
+"""
+
+_SCHEMA_V24 = """
+CREATE TABLE IF NOT EXISTS ex_ante_thesis (
+    thesis_id         TEXT PRIMARY KEY,
+    decision_id       TEXT NOT NULL,
+    symbol            TEXT NOT NULL,
+    playbook_id       TEXT NOT NULL,
+    entry_plan_id     TEXT NOT NULL,
+    as_of             TEXT NOT NULL,
+    thesis_statement  TEXT NOT NULL,        -- 论点
+    why_now           TEXT NOT NULL,        -- 为什么是现在
+    supporting_json   TEXT NOT NULL,        -- 支持证据 ID 列表
+    counter_json      TEXT NOT NULL,        -- 反证 ID 列表（可为空列表）
+    invalidation_json TEXT NOT NULL,        -- 失效条件（价格/事件/时间）
+    hypothetical_view TEXT NOT NULL,        -- 假设已持有的审查回答（§22.9）
+    position_revision TEXT NOT NULL,
+    config_hash       TEXT NOT NULL,
+    created_at        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS decision_validity (
+    decision_id     TEXT PRIMARY KEY,
+    as_of           TEXT NOT NULL,
+    quote_ts        TEXT NOT NULL,
+    event_versions  TEXT NOT NULL,         -- JSON
+    position_revision TEXT NOT NULL,
+    valid_until     TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'ACTIVE',
+    superseded_by   TEXT,
+    rechecked_at    TEXT,                  -- 推送前复核时间（§22.10）
+    created_at      TEXT NOT NULL
+);
+"""
+
+_SCHEMA_V25 = """
+CREATE TABLE IF NOT EXISTS position_view (
+    view_id         TEXT PRIMARY KEY,
+    decision_id     TEXT NOT NULL,
+    flat_view       TEXT NOT NULL,      -- 空仓视角：是否仍接受新开仓
+    position_view   TEXT NOT NULL,      -- 持仓视角：含费用/T+1/组合风险后是否合理
+    divergence_class TEXT NOT NULL,      -- NEW_EVENT_VERSION / PRICE_INVALIDATION /
+                                         -- TIME_INVALIDATION / PORTFOLIO_RISK / NO_MATERIAL_CHANGE
+    flip_flag       INTEGER NOT NULL DEFAULT 0,  -- 无新证据翻转=1（DEC-003）
+    created_at      TEXT NOT NULL
+);
+"""
+
+_SCHEMA_V26 = """
+CREATE TABLE IF NOT EXISTS market_hypothesis (
+    hypothesis_id     TEXT PRIMARY KEY,
+    title             TEXT NOT NULL,
+    scope             TEXT NOT NULL,        -- 市场/行业/策略层
+    event_type        TEXT NOT NULL,
+    conditions_json   TEXT NOT NULL,        -- 条件定义（JSON）
+    feature_definitions_json TEXT NOT NULL,
+    label_definition_json    TEXT NOT NULL,
+    lookback_window   TEXT NOT NULL,
+    validation_window TEXT NOT NULL,
+    sample_count      INTEGER,
+    effect_size       TEXT,
+    confidence_interval TEXT,
+    transaction_cost_assumption TEXT,
+    status            TEXT NOT NULL DEFAULT 'proposed',  -- proposed/testing/active/disabled
+    valid_from        TEXT,
+    valid_to          TEXT,
+    last_validated_at TEXT,
+    source_note       TEXT,
+    owner             TEXT NOT NULL DEFAULT 'system',
+    version           INTEGER NOT NULL DEFAULT 1,
+    created_at        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hypothesis_validation (
+    validation_id  TEXT PRIMARY KEY,
+    hypothesis_id  TEXT NOT NULL,
+    dataset_id     TEXT NOT NULL,          -- 验证数据集标识
+    result_json    TEXT NOT NULL,
+    in_sample      INTEGER NOT NULL DEFAULT 0,  -- 1=开发集内，不作有效性声明
+    created_at     TEXT NOT NULL
+);
+"""
+
+_ALTER_V19 = [
+    ("document_event", "pipeline_version", "TEXT"),   # v5 ISO：处理键 = run_id+文档版本+pipeline_version
+    ("document_event", "document_version", "TEXT"),   # 处理时的内容版本快照（sha256），不随原文更新追溯
+]
+
+_ALTER_V17 = [
+    ("document_event", "version", "INTEGER NOT NULL DEFAULT 1"),   # §5.2 事件版本链
+    ("document_event", "supersedes_event_id", "TEXT"),             # 指向上一版
+    ("document_event", "status", "TEXT NOT NULL DEFAULT 'active'"),  # active/weakened/withdrawn
+]
+
+_ALTER_V16 = [
+    ("official_document", "simhash", "TEXT"),   # §5.1 第3级 SimHash
+]
+
+_SCHEMA_V16 = """
+CREATE TABLE IF NOT EXISTS event_cluster (
+    cluster_id          TEXT PRIMARY KEY,
+    canonical_event_id  TEXT NOT NULL,          -- 簇代表事件（先入为主）
+    merge_reason        TEXT NOT NULL,          -- §5.1：合并理由必须留痕
+    confidence          TEXT NOT NULL,          -- Decimal 字符串
+    created_at          TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS event_cluster_member (
+    cluster_id TEXT NOT NULL,
+    event_id   TEXT NOT NULL,
+    PRIMARY KEY (cluster_id, event_id)
+);
+"""
+
+_ALTER_V15 = [
+    ("document_event", "materiality", "TEXT"),          # §5.4 关注分因子（NULL=未知，不填0/1）
+    ("document_event", "relevance", "TEXT"),
+    ("document_event", "novelty", "TEXT"),
+    ("document_event", "materiality_reason", "TEXT"),   # 因子理由留痕
+    ("document_event", "relevance_reason", "TEXT"),
+    ("document_event", "novelty_reason", "TEXT"),
+    ("document_event", "attention", "TEXT"),            # 无符号关注分
+    ("document_event", "signed_attention", "TEXT"),
+    ("document_event", "attention_computable", "INTEGER"),
+    ("document_event", "attention_factors_json", "TEXT"),
+    ("document_event", "attention_computed_at", "TEXT"),
+]
+
+_SCHEMA_V15 = """
+CREATE TABLE IF NOT EXISTS market_confirmation (
+    confirmation_id TEXT PRIMARY KEY,
+    event_id        TEXT NOT NULL REFERENCES document_event(event_id),
+    kind            TEXT NOT NULL,              -- price / volume / sector
+    payload_json    TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+"""
 
 _ALTER_V14 = [
     ("signal", "run_id", "TEXT"),           # 信号归属实验（防跨实验串号）
@@ -744,6 +978,92 @@ def migrate(conn: sqlite3.Connection) -> None:
             (14, utcnow()),
         )
         current = 14
+    if current < 15:
+        _apply_alters(conn, _ALTER_V15)
+        conn.executescript(_SCHEMA_V15)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (15, utcnow()),
+        )
+        current = 15
+    if current < 16:
+        _apply_alters(conn, _ALTER_V16)
+        conn.executescript(_SCHEMA_V16)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (16, utcnow()),
+        )
+        current = 16
+    if current < 17:
+        _apply_alters(conn, _ALTER_V17)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (17, utcnow()),
+        )
+        current = 17
+    if current < 18:
+        conn.executescript(_SCHEMA_V18)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (18, utcnow()),
+        )
+        current = 18
+    if current < 19:
+        _apply_alters(conn, _ALTER_V19)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (19, utcnow()),
+        )
+        current = 19
+    if current < 20:
+        conn.executescript(_SCHEMA_V20)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (20, utcnow()),
+        )
+        current = 20
+    if current < 21:
+        conn.executescript(_SCHEMA_V21)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (21, utcnow()),
+        )
+        current = 21
+    if current < 22:
+        conn.executescript(_SCHEMA_V22)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (22, utcnow()),
+        )
+        current = 22
+    if current < 23:
+        conn.executescript(_SCHEMA_V23)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (23, utcnow()),
+        )
+        current = 23
+    if current < 24:
+        conn.executescript(_SCHEMA_V24)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (24, utcnow()),
+        )
+        current = 24
+    if current < 25:
+        conn.executescript(_SCHEMA_V25)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (25, utcnow()),
+        )
+        current = 25
+    if current < 26:
+        conn.executescript(_SCHEMA_V26)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (26, utcnow()),
+        )
+        current = 26
     conn.commit()
 
 

@@ -122,7 +122,7 @@ def deep_research(conn: sqlite3.Connection, day: str, candidates: list[Candidate
                   "证据不足时 unknowns 必须说明，不得编造。")
         try:
             r = analyzer.analyze("nightly_deep", prompt, DEEP_SCHEMA)
-        except Exception as exc:   # 单候选灾难（网络/BaseException 边缘）不拖垮整批
+        except BaseException as exc:  # 单候选灾难（SSL挂死/异常穿透）不拖垮整批
             results.append({"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:120]}",
                             "deep_research": None})
             continue
@@ -135,6 +135,46 @@ def deep_research(conn: sqlite3.Connection, day: str, candidates: list[Candidate
             (json.dumps(note, ensure_ascii=False), day, c.symbol))
         conn.commit()
         results.append(note)
+    return results
+
+
+
+
+DEEP_PENDING_SOURCE = "nightly_pending_deep"
+
+
+def queue_deep_research(conn: sqlite3.Connection, day: str,
+                        candidates: list[Candidate]) -> int:
+    """EOD 确定性初筛后只入队，不调用 LLM。回放主循环永不等待 LLM。"""
+    n = 0
+    for c in candidates:
+        conn.execute(
+            "INSERT OR REPLACE INTO candidate_list(list_date, symbol, source,"
+            " rank, note) VALUES (?,?,?,?,?)",
+            (day, c.symbol, DEEP_PENDING_SOURCE, c.rank,
+             json.dumps({"status": "pending_deep", "score": str(c.score)},
+                        ensure_ascii=False)))
+        n += 1
+    conn.commit()
+    return n
+
+
+def run_pending_deep_research(conn: sqlite3.Connection, day: str, analyzer,
+                              limit: int = 20) -> list[dict]:
+    """按需深研：worker / 前端 / API 触发（P0 根治：复盘移出回放主循环）。"""
+    rows = conn.execute(
+        "SELECT * FROM candidate_list WHERE list_date=? AND source=?",
+        (day, DEEP_PENDING_SOURCE)).fetchall()
+    cands = [Candidate(symbol=r["symbol"], rank=r["rank"], score=Decimal("0"))
+             for r in rows[:limit]]
+    if not cands:
+        return []
+    results = deep_research(conn, day, cands, analyzer, limit=limit)
+    for r in rows[:limit]:
+        conn.execute(
+            "DELETE FROM candidate_list WHERE list_date=? AND symbol=?"
+            " AND source=?", (day, r["symbol"], DEEP_PENDING_SOURCE))
+    conn.commit()
     return results
 
 

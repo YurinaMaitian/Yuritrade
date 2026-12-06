@@ -21,6 +21,11 @@ from .db import utcnow
 from .entry_plan import create_plan, zone_limit_price
 from .playbook_bigyang import BigYangParams, DailyBar, scan
 
+def _utcnow():
+    from .db import utcnow
+    return utcnow()
+
+
 STRATEGY_ID = "big_yang_hold_v1"
 PARAMS = BigYangParams()
 
@@ -108,29 +113,106 @@ def run_day(conn: sqlite3.Connection, engine, symbol: str,
             trigger_id=f"trg:{s.feature_hash}",
             feature_snapshot_hash=s.feature_hash,
             raw_price=str(next_open) if next_open is not None else None)
-        rendered = build_rendered_message(ctx)
+        from .trader import render_with_skill
+        rendered, tpl_version = render_with_skill(ctx)
         raw_out, _cost = None, None
+        agent_timeout = False
         try:
             raw_out = trader_fn(ctx, rendered)
             ok = True
         except Exception:
             ok = False
+            raw_out = None
+            agent_timeout = True
         try:
             proposal = parse_proposal(raw_out) if raw_out else None
             validate_proposal_against_context(proposal, ctx) if proposal else None
+            # v5 §22.5：只有 APPROVE 且引用一致的计划才通过；VETO/NO_DECISION 均拒
             approved = (proposal is not None
-                        and proposal.decision in ("BUY_PROPOSAL", "SELL_PROPOSAL")
+                        and proposal.decision == "APPROVE"
                         and proposal.entry_plan_id == plan_id)
         except ProposalError:
             approved = False
+        # v27 决策稳定性链接线：买前论点+有效期+双视图（DEC-001/002/009）
+        # 由确定性代码创建草稿；Trader 只能引用不可修改。失败只审计不阻断。
+        decision_id = f"dec:{(run_id or 'fwd')[:8]}:{signal_id[:8]}"
+        try:
+            from .ex_ante import create_thesis, create_validity
+            from .dual_view import record_views
+            _pl = conn.execute(
+                "SELECT invalidation_price_raw, valid_until FROM entry_plan"
+                " WHERE entry_plan_id=?", (plan_id,)).fetchone()
+            _inv = _pl["invalidation_price_raw"] if _pl else "0"
+            create_thesis(
+                conn, decision_id, symbol, STRATEGY_ID, plan_id,
+                as_of=ctx.virtual_now,
+                thesis_statement=f"[{STRATEGY_ID}] 信号 {signal_id[:8]}",
+                why_now=f"{trade_date} 收盘触发（feature_hash={s.feature_hash[:8]}）",
+                supporting=[signal_id],
+                counter=[e for e in (proposal.evidence_ids if proposal else [])
+                         if e != signal_id][:5],
+                invalidation=[{"type": "price", "below": str(_inv)}],
+                hypothetical_view=(
+                    f"假设已按拟议仓位持有，仍接受：失效价 {_inv}"
+                    f" 触发即退出，风险预算内（自动审查，待人工复核）"),
+                position_revision="rev:auto")
+            create_validity(
+                conn, decision_id, as_of=ctx.virtual_now,
+                quote_ts=_utcnow(), event_versions=[],
+                position_revision="rev:auto",
+                valid_until=_pl["valid_until"] if _pl else "2099-01-01")
+            _flat = ("空仓视角：接受按当前计划新开仓" if approved
+                     else "空仓视角：不接受新开仓")
+            _rc = ("AGENT_TIMEOUT" if agent_timeout else "agent_rejected"
+                   if (proposal is None or not proposal.no_action_reason)
+                   else proposal.no_action_reason)
+            _pos = ("持仓视角：同意，引用有效计划" if approved
+                    else f"持仓视角：维持现状（{_rc}）")
+            record_views(conn, decision_id, _flat, _pos,
+                         "NEW_EVENT_VERSION" if proposal and proposal.evidence_ids
+                         else "NO_MATERIAL_CHANGE")
+        except Exception as _exc:
+            from .db import audit as _audit
+            _audit(conn, "decision_chain_wiring_failed", actor="run_day",
+                   detail={"decision_id": decision_id,
+                           "error": str(_exc)[:200]})
         audit_call(conn, run_id, ctx, rendered,
-                   (proposal.raw if proposal else raw_out), ok=approved)
+                   (proposal.raw if proposal else raw_out), ok=approved,
+                   template_version=tpl_version)
+        # v21 推送渲染层：决策结果 → 双群路由（策略群只收可行动/风险）
+        try:
+            from .notifications.push_render import (
+                CHANNEL_OPS, render_decision_push, route_channel)
+            from .notifications.outbox import enqueue as _enq
+            _action = "APPROVE" if approved else (
+                proposal.decision if proposal else "NO_DECISION")
+            _t, _b = render_decision_push(
+                conn, symbol, _action,
+                getattr(proposal, "no_action_reason", None), plan_id)
+            _ch = route_channel("p1", actionable=approved)
+            _enq(conn, _ch, _t, _b,
+                 dedup_key=f"decision:{run_id}:{symbol}:{signal_id[:8]}",
+                 priority="p1")
+            if not approved:   # NO_DECISION/VETO 细节进运维群，不占策略群
+                _t2, _b2 = render_decision_push(
+                    conn, symbol, _action,
+                    getattr(proposal, "no_action_reason", None), plan_id)
+                _enq(conn, CHANNEL_OPS, _t2, _b2,
+                      dedup_key=f"ops:{run_id}:{symbol}:{signal_id[:8]}",
+                      priority="p2")
+        except Exception:
+            pass
         F.record_stage(conn, trade_date, symbol, STRATEGY_ID, "proposal",
                        ref_id=signal_id)
         if not approved:
+            # §15.2/TECH-020 标准原因码：超时与审议拒绝分开记账
+            reason_code = "AGENT_TIMEOUT" if agent_timeout else "agent_rejected"
+            if (not agent_timeout and proposal is not None
+                    and proposal.no_action_reason):
+                reason_code = proposal.no_action_reason
             F.record_stage(conn, trade_date, symbol, STRATEGY_ID, "no_fill",
-                           "agent_rejected", signal_id)
-            out["reason"] = "agent_rejected"
+                           reason_code, signal_id)
+            out["reason"] = reason_code
             out["orders"] = 0
             return out
     if next_open is None:

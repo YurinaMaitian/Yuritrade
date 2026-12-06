@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -12,9 +14,24 @@ from ..db import utcnow
 ChannelSender = Callable[[str, str], bool]   # (title, body) -> success
 
 
+# 推送开关（开发期全量观察 ↔ 生产期因子过滤）：
+#   MA_PUSH_MODE=all      所有 p2/p3 消息都入 outbox（观察处理质量）
+#   MA_PUSH_MODE=filtered 默认；p2/p3 被过滤，只留值得推的（§14.1 后期由
+#                         §5.4 关注分+关键词决定"值得推"，本开关只是总闸）
+_PUSH_MODE = os.environ.get("MA_PUSH_MODE", "filtered")
+
+
+def push_enabled(priority: str) -> bool:
+    if _PUSH_MODE == "all":
+        return True
+    return priority in ("p0", "p1")
+
+
 def enqueue(conn: sqlite3.Connection, channel: str, title: str, body: str,
             dedup_key: str, priority: str = "p2") -> Optional[str]:
-    """入队；dedup_key 冲突返回 None（重复提醒被合并，不重复推送）。"""
+    """入队；dedup_key 冲突或被推送开关过滤时返回 None（不重复推送）。"""
+    if not push_enabled(priority):
+        return None
     try:
         notif_id = str(uuid.uuid4())
         conn.execute(
@@ -53,12 +70,16 @@ class Dispatcher:
         sent = failed = deferred = 0
         for r in rows:
             sender = self.senders.get(r["channel"])
-            if sender is None:                       # 通道未接入（如 qq 延后）：冻结不重试
+            if sender is None:
+                # §14.2/OPS-002：通道未接入（如 qq 尚未 attach）时冻结 pending，
+                # 不得标 failed——QQ 恢复后按优先级重试，不丢消息。
+                backoff = self.RETRY_BASE_SECONDS * (2 ** min(r["attempts"], 6))
                 self.conn.execute(
-                    "UPDATE notification SET status='failed', attempts=attempts+1,"
-                    " next_retry_at=NULL WHERE notif_id=?", (r["notif_id"],))
+                    "UPDATE notification SET attempts=attempts+1,"
+                    " next_retry_at=datetime(?, '+{0} seconds')"
+                    " WHERE notif_id=?".format(backoff), (now, r["notif_id"]))
                 self.conn.commit()
-                failed += 1
+                deferred += 1
                 continue
             ok = False
             try:

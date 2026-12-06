@@ -57,7 +57,8 @@
     "researchLab": "Araştırma laboratuvarı",
     "simLab": "Market Assistant",
     "replayLab": "Simulation Lab",
-    "auditPage": "Strategy Audit"
+    "auditPage": "Strategy Audit",
+    "liveWorkbench": "Live Workbench"
   },
   "researchArtifacts": {
     "compareTitle": "Revizyon karşılaştırması",

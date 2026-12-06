@@ -50,7 +50,8 @@
       "researchLab": "Test trading costs, frozen out-of-sample parameters, factor definitions and saved research evidence.",
       "simLab": "Market assistant console: health, signals, real-trade entry, ops.",
       "replayLab": "Simulation lab: historical/synthetic-stress experiments with live decisions.",
-      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail."
+      "auditPage": "Strategy & agent audit: funnels, playbooks, data validation, prompt trail.",
+      "liveWorkbench": "Live Workbench"
     },
     "instructions": {
       "reports": "Ask the research assistant to backtest a strategy first, then open its results here. Download PDFs and other chat-generated documents from the original conversation.",

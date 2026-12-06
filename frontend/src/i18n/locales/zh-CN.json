@@ -44,7 +44,8 @@
       "researchLab": "检验交易成本、锁定参数的样本外表现、因子定义和已保存的研究证据。",
       "simLab": "市场辅助总控台：健康、信号、真实组合录入与运维面板。",
       "replayLab": "模拟实验室：历史回放/合成压力实验，观察 Agent 实时决策。",
-      "auditPage": "策略与 Agent 审计：漏斗、Playbook、数据源验证与提示词留痕。"
+      "auditPage": "策略与 Agent 审计：漏斗、Playbook、数据源验证与提示词留痕。",
+      "liveWorkbench": "实时工作台"
     },
     "instructions": {
       "reports": "先在研究助手中描述策略并完成回测，再到这里打开结果。聊天生成的 PDF 等文档在原对话中下载。",

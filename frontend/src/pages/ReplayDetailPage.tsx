@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { assistantApi } from "@/lib/assistantApi";
 import CandleChart from "@/components/assistant/CandleChart";
+import ScorecardPanel from "@/components/assistant/ScorecardPanel";
 import { pageWrap, pageTitle, card, cardTitle, btn, btnActive, input, tableHead, muted, badge } from "@/components/assistant/theme";
 import TimeShareChart from "@/components/assistant/TimeShareChart";
 
@@ -72,11 +73,11 @@ export default function ReplayDetailPage() {
         <span className="font-mono text-xs text-muted-foreground">{exp?.replay_interval}</span>
       </header>
       <nav className="flex flex-wrap gap-1 border-b pb-2">
-        {["live", "analysis", "orders", "chart"].map((t) => (
+        {["live", "analysis", "orders", "chart", "scorecard"].map((t) => (
           <button key={t} onClick={() => navTo(t)}
             className={tab === t ? btnActive : btn}>
             {t === "live" ? "实时决策流" : t === "analysis" ? "事件解读"
-                : t === "orders" ? "订单持仓" : "K线复盘"}</button>
+                : t === "orders" ? "订单持仓" : t === "scorecard" ? "成绩单" : "K线复盘"}</button>
         ))}
       </nav>
 
@@ -229,6 +230,12 @@ export default function ReplayDetailPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {tab === "scorecard" && (
+        <section className="space-y-3">
+          {exp && <ScorecardPanel runId={exp.run_id} />}
+        </section>
       )}
 
       {tab === "chart" && (

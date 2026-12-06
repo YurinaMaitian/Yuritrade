@@ -292,7 +292,7 @@ def register_assistant_routes(
             # 文明6式初始化参数落库（symbols/pace/analyze/playbook/trader）
             run_params = {k: body.get(k) for k in
                           ("symbols", "pace", "analyze", "playbook", "trader",
-                           "initial_cash")
+                           "trader_interval", "initial_cash")
                           if body.get(k) not in (None, "", False)}
             if run_params:
                 conn.execute("UPDATE experiment_run SET run_params=? WHERE run_id=?",
@@ -502,6 +502,81 @@ def register_assistant_routes(
             if row is None:
                 raise HTTPException(status_code=404, detail="experiment not found")
             return {"experiment": dict(row)}
+        finally:
+            conn.close()
+
+
+    @router.get("/experiments/{run_id}/scorecard")
+    def experiment_scorecard(run_id: str):
+        """五维可信度成绩单（§13.5）。阻断失败也返回完整 JSON 由前端标红，
+        不吞失败（allow_return_to_hide_failed_dimension=False）。"""
+        from ..market_assistant.scorecard import compute_scorecard, ScorecardError
+        conn = ma_db.open_db(db_file)
+        try:
+            exp = conn.execute("SELECT run_id FROM experiment_run WHERE run_id = ?",
+                               (run_id,)).fetchone()
+            if exp is None:
+                raise HTTPException(status_code=404, detail="experiment not found")
+            try:
+                return compute_scorecard(conn, run_id)
+            except ScorecardError as exc:
+                return {"run_id": run_id, "status": "fail",
+                        "blocking_reason": str(exc), "dimensions": {}}
+        finally:
+            conn.close()
+
+
+    @router.get("/live/status")
+    def live_status() -> dict:
+        """实时工作台仪表盘（§13.2）：今日事件流/outbox/采集心跳/行情新鲜度。"""
+        conn = ma_db.open_db(db_file)
+        try:
+            today = ma_db.utcnow()[:10]
+            events = conn.execute(
+                "SELECT COUNT(*) FROM document_event WHERE substr(created_at,1,10)=?",
+                (today,)).fetchone()[0]
+            docs = conn.execute(
+                "SELECT COUNT(*) FROM official_document WHERE substr(fetched_at,1,10)=?",
+                (today,)).fetchone()[0]
+            outbox = dict(conn.execute(
+                "SELECT status, COUNT(*) FROM notification GROUP BY status").fetchall())
+            heartbeat = conn.execute(
+                "SELECT MAX(at) FROM system_metric WHERE metric='runner_virtual_now'"
+                ).fetchone()[0]
+            quotes = conn.execute(
+                "SELECT COUNT(*) FROM minute_bar WHERE substr(bar_end_ts,1,10)=?",
+                (today,)).fetchone()[0]
+            # 重要情报：L2 快媒体最新条目 + 活跃议题（§13.2 今日事件/候选）
+            intel = [dict(r) for r in conn.execute(
+                "SELECT title, source_published_at, coverage_flags FROM discovery_item"
+                " WHERE coverage_flags LIKE '%L2%' ORDER BY retrieved_at DESC LIMIT 10")]
+            topics = [dict(r) for r in conn.execute(
+                "SELECT topic_id, title, status, priority FROM topic_watch"
+                " WHERE status IN ('active','reacted') ORDER BY priority LIMIT 8")]
+            # LLM 用量（§20.2 工程指标）：今日调用/成本/按用途
+            usage_rows = conn.execute(
+                "SELECT purpose, COUNT(*) AS n, COALESCE(SUM(CAST(cost_cny AS REAL)),0) AS cost"
+                " FROM llm_analysis_run WHERE substr(created_at,1,10)=?"
+                " GROUP BY purpose", (today,)).fetchall()
+            llm_usage = {
+                "calls_today": sum(r["n"] for r in usage_rows),
+                "cost_today_cny": round(sum(r["cost"] for r in usage_rows), 4),
+                "by_purpose": {r["purpose"]: {"calls": r["n"], "cost": r["cost"]}
+                               for r in usage_rows},
+            }
+            return {
+                "date": today,
+                "events_today": events,
+                "docs_fetched_today": docs,
+                "minute_bars_today": quotes,
+                "notification_outbox": outbox,
+                "last_heartbeat": heartbeat,
+                "live_paper_mode": "live_advisor_paper",
+                "real_trading": "disabled",
+                "intel_flash": intel,
+                "active_topics": topics,
+                "llm_usage": llm_usage,
+            }
         finally:
             conn.close()
 

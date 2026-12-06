@@ -54,6 +54,32 @@ class UniverseConfig(BaseModel):
         return v
 
 
+class AttentionConfig(BaseModel):
+    """关注分（§5.4）：只用于排序；来源权重仅为研究配置。
+
+    买入不得由关注分阈值单独触发；缺因子=不可计算，不自动填默认值。
+    """
+
+    source_trust_weights: dict[int, str] = Field(
+        default_factory=lambda: {1: "1.0", 2: "0.6", 3: "0.2"})  # L1/L2/L3
+    require_factor_reasons: bool = True     # materiality/relevance/novelty 理由留痕
+
+    @field_validator("source_trust_weights")
+    @classmethod
+    def _weights_unit(cls, v: dict[int, str]) -> dict[int, str]:
+        from decimal import Decimal
+        for tier, w in v.items():
+            if int(tier) not in (1, 2, 3):
+                raise ConfigError(f"来源分级仅允许 1/2/3: {tier}")
+            if not (Decimal("0") <= Decimal(str(w)) <= Decimal("1")):
+                raise ConfigError(f"source_trust 权重须 ∈ [0,1]: tier={tier} w={w}")
+        return v
+
+    def trust_weights(self) -> dict[int, "Decimal"]:
+        from decimal import Decimal
+        return {int(k): Decimal(str(v)) for k, v in self.source_trust_weights.items()}
+
+
 class MarketWatcherConfig(BaseModel):
     """行情独立唤醒（v4 §17/§22）：无公告也能驱动决策。"""
 
@@ -263,6 +289,7 @@ class AssistantConfig(BaseModel):
     attention_half_life_minutes: AttentionHalfLifeMinutes = Field(
         default_factory=AttentionHalfLifeMinutes
     )
+    attention: AttentionConfig = Field(default_factory=AttentionConfig)
     paper: PaperConfig = Field(default_factory=PaperConfig)
     real_portfolio: RealPortfolioConfig = Field(default_factory=RealPortfolioConfig)
     relations: RelationsConfig = Field(default_factory=RelationsConfig)

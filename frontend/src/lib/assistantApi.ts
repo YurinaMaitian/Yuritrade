@@ -42,6 +42,22 @@ export const assistantApi = {
     req<{ wakes: any[] }>(`/audit/wakes?run_id=${encodeURIComponent(runId)}`),
   auditValidations: () => req<{ validations: any[] }>("/audit/validations"),
   auditTrader: () => req<{ decisions: any[] }>("/audit/trader-decisions"),
+  liveStatus: () =>
+    req<{ date: string; events_today: number; docs_fetched_today: number;
+          minute_bars_today: number; notification_outbox: Record<string, number>;
+          last_heartbeat: string | null; live_paper_mode: string;
+          real_trading: string;
+          intel_flash: { title: string; source_published_at: string | null }[];
+          active_topics: { topic_id: string; title: string; status: string;
+                           priority: string }[];
+          llm_usage: { calls_today: number; cost_today_cny: number;
+                       by_purpose: Record<string, { calls: number; cost: number }> } }>(
+        "/live/status"),
+  experimentScorecard: (runId: string) =>
+    req<{ run_id: string; status?: string; blocking_reason?: string;
+          dimensions: Record<string, { status: string; blocking: boolean;
+                                       evidence: Record<string, unknown> }> }>(
+      `/experiments/${encodeURIComponent(runId)}/scorecard`),
   experimentDetail: (runId: string) => req<{ experiment: any }>(`/experiments/${encodeURIComponent(runId)}`),
   experimentAction: (runId: string, action: string) =>
     req<{ status: string }>(`/experiments/${encodeURIComponent(runId)}/${action}`,

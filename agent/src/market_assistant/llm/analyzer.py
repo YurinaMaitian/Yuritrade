@@ -109,8 +109,8 @@ class Analyzer:
                 self._validate(output, schema)
                 ok = True
                 break
-            except Exception as exc:
-                error = str(exc)
+            except BaseException as exc:
+                error = f"{type(exc).__name__}: {str(exc)[:200]}"
                 output = None
         self.conn.execute(
             "INSERT INTO llm_analysis_run(run_id, model_env, purpose, input_hash, output_json,"

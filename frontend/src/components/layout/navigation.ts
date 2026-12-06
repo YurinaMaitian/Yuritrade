@@ -17,6 +17,7 @@ export const NAVIGATION_GROUPS = [
   { id: "marketAssistant", items: [
     { id: "simLab", to: "/assistant", icon: FlaskConical },
     { id: "replayLab", to: "/assistant/replay", icon: Activity },
+    { id: "liveWorkbench", to: "/assistant/live", icon: Activity },
     { id: "auditPage", to: "/assistant/audit", icon: BarChart3 },
   ] },
   { id: "automation", items: [

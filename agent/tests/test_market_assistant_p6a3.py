@@ -57,13 +57,13 @@ def test_agt006_no_free_numbers():
 def test_agt004_prompt_audit(conn):
     c = ctx()
     rendered = build_rendered_message(c)
-    assert "template=trader_v4.1" in rendered and "big_yang_hold_v1" in rendered
+    assert "template=trader_v5.0" in rendered and "big_yang_hold_v1" in rendered
     assert "不得自行修改 EntryPlan" in rendered
     audit_call(conn, "run-1", c, rendered, {"decision": "WATCH"}, ok=True)
     row = conn.execute("SELECT * FROM model_context_snapshot WHERE context_kind='trader_decision'").fetchone()
     assert row is not None
     payload = json.loads(row["content_json"])
-    assert payload["template_version"] == "trader_v4.1"
+    assert payload["template_version"] == "trader_v5.0"
     assert payload["decision_context"]["symbol"] == "600176.SH"
     assert row["content_hash"]  # 可重建可校验
 

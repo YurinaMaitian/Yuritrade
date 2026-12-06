@@ -28,8 +28,18 @@ EVENT_DIRECTION_SCHEMA = {
         "confidence": {"type": "number"},     # 模型自报，未校准
         "symbol": {"type": ["string", "null"]},
         "summary": {"type": "string"},
+        # §5.4 关注分因子（可选；无法判断时必须为 null，不得猜 0 或 1）
+        "materiality": {"type": ["number", "null"]},   # 重大性 ∈ [0,1]
+        "relevance": {"type": ["number", "null"]},     # 与研究宇宙/持仓相关性 ∈ [0,1]
+        "novelty": {"type": ["number", "null"]},       # 新颖度 ∈ [0,1]
+        "materiality_reason": {"type": ["string", "null"]},
+        "relevance_reason": {"type": ["string", "null"]},
+        "novelty_reason": {"type": ["string", "null"]},
     },
 }
+
+PIPELINE_VERSION = "v5-p0"   # v5 ISO-002：管线版本变 → 重新处理
+
 
 _HALF_LIFE = {"rumor": 60, "company_event": 240, "policy": 4320, "earnings": 7200, "other": 240}
 
@@ -87,6 +97,9 @@ def build_prompt(title: str, text: str, degraded: bool,
         " \"summary\": \"一句话\"}\n"
         "规则：方向只表达事件对股价的倾向（+1 正面/-1 负面/0 中性）；"
         "官方更正/风险/处罚类不得给正方向；证据不足时 direction=0。"
+        "另输出关注分因子：materiality/relevance/novelty 各为 0~1 小数，"
+        "并各给一句理由（materiality_reason/relevance_reason/novelty_reason）；"
+        "确实无法判断时填 null，禁止猜 0 或 1（缺失因子会使关注分不可计算）。"
         f"{note}{ctx_note}\n\n标题：{title}\n\n内容：\n{body}"
     )
 
@@ -95,12 +108,24 @@ def analyze_document(conn: sqlite3.Connection, doc: dict, analyzer: Analyzer,
                      cfg: AssistantConfig, allow_reanalysis: bool = False,
                      run_id: Optional[str] = None) -> Optional[str]:
     """分析单篇文档 → document_event + signal。返回 signal_id 或 None（中性/失败）。"""
-    # 防重复：同一文档只分析一次（转载不重复调 LLM，EV-002 精神）
+    # v5 ISO-001/002/003：处理键 = run_id + 文档内容版本(sha256) + pipeline_version，
+    # 跨 run 隔离——run A 的分析不得使 run B 跳过（exp5 ev5=0/sig5=0 的根因）。
+    # 原始文档身份全局共享，处理状态必须 run-scoped；强制新区间不是隔离修复。
+    _run_key = run_id or ""
+    _dv = conn.execute("SELECT sha256 FROM official_document WHERE doc_id = ?",
+                       (doc["doc_id"],)).fetchone()
+    _doc_version = _dv["sha256"] if _dv else doc["doc_id"]
+    # 去重比的是事件行内快照的 document_version（处理当时的版本），
+    # 不得重 JOIN 当前文档——否则原文更正后 sha 变化会被"追溯"匹配，
+    # 内容版本变化将永远无法触发重处理。
     existing = conn.execute(
-        "SELECT event_id FROM document_event WHERE doc_id = ? AND title = ?",
-        (doc["doc_id"], doc["title"])).fetchone()
+        "SELECT event_id FROM document_event WHERE doc_id = ? AND title = ?"
+        " AND (run_id IS ? OR (run_id IS NULL AND ? = ''))"
+        " AND document_version IS ? AND pipeline_version = ?",
+        (doc["doc_id"], doc["title"], _run_key, _run_key,
+         _doc_version, PIPELINE_VERSION)).fetchone()
     if existing is not None and not allow_reanalysis:
-        return None   # 同一文档只分析一次（转载不重复调 LLM，EV-002）
+        return None   # 同一 run 同一文档版本同一管线版本只处理一次
     from .config import reasoning_caps
     text, complete = extract_pdf_text(_read_content(doc))
     degraded = not complete
@@ -121,7 +146,28 @@ def analyze_document(conn: sqlite3.Connection, doc: dict, analyzer: Analyzer,
         (event_id, doc["doc_id"], out.get("symbol"), event_type,
          out.get("importance", "normal"), _HALF_LIFE.get(event_type, 240),
          doc["title"], doc["published_at"], utcnow(), run_id))
+    conn.execute("UPDATE document_event SET pipeline_version = ?,"
+                 " document_version = ? WHERE event_id = ?",
+                 (PIPELINE_VERSION, _doc_version, event_id))
     conn.commit()
+    # §5.4 关注分：中性事件也打分（signed=0 仍可因风险/持仓相关性排序）。
+    # 打分失败不得杀死分析主路径——审计后降级继续。
+    try:
+        from .attention import score_event
+        score_event(conn, event_id, utcnow(),
+                    cfg.attention.trust_weights(), direction,
+                    factors_from_llm={
+                        "materiality": out.get("materiality"),
+                        "relevance": out.get("relevance"),
+                        "novelty": out.get("novelty"),
+                        "materiality_reason": out.get("materiality_reason"),
+                        "relevance_reason": out.get("relevance_reason"),
+                        "novelty_reason": out.get("novelty_reason"),
+                    })
+    except Exception as exc:
+        from .db import audit as _audit
+        _audit(conn, "attention_scoring_failed", actor="analyzer",
+               detail={"event_id": event_id, "error": str(exc)[:200]})
     if direction == 0:
         return None
     confidence = Decimal(str(out.get("confidence", 0.5)))

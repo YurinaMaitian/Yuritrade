@@ -90,6 +90,108 @@ def fetch_minutes(conn, s6: str, start: str, end: str) -> int:
     return n
 
 
+def _virtual_minutes(ts: str) -> int:
+    """虚拟时间当日累计分钟（09:30 起算，跨午休不重置，仅用于取模触发）。"""
+    hh, mm = int(ts[11:13]), int(ts[14:16])
+    mins = hh * 60 + mm
+    return mins - 9 * 60 - 30          # 09:30 -> 0
+
+
+def _trader_periodic_review(conn, engine, symbols, ts, interval_minutes, trader_fn,
+                            run_id) -> int:
+    """盘中定期审议：对当日有活动 EntryPlan/持仓的标的做一轮 PERIODIC_REVIEW。
+
+    纪律：wake_key = symbol + periodic + feature_hash 去重（同一状态不重复
+    审议）；NO_CHANGE 直接跳过；预算超支跳过 + 告警审计；LLM 输出只允许
+    APPROVE（维持现有计划）或 VETO（撤单，记 agent_rejected）。
+    返回实际审议次数。
+    """
+    from ..market_watch import MarketWatcher
+    from ..db import audit, utcnow
+    import json as _json
+    watcher = MarketWatcher(conn, run_id)
+    n = 0
+    for sym in symbols:
+        # 当日该标的是否有未成交/活动中的计划（无则 NO_CHANGE，不审议）
+        act = conn.execute(
+            "SELECT COUNT(*) FROM market_wake_event WHERE run_id = ? AND"
+            " wake_key LIKE ? AND created_at >= ?",
+            (run_id, sym + "%", ts[:10])).fetchone()[0]
+        plans = conn.execute(
+            "SELECT COUNT(*) FROM signal WHERE symbol = ? AND run_id IS ?"
+            " AND status = 'active'", (sym, run_id)).fetchone()[0]
+        if act == 0 and plans == 0:
+            continue
+        from ..market_watch import WakeEvent
+        ev = WakeEvent(symbol=sym, strategy_id="trader_periodic",
+                       wake_reason="PERIODIC_REVIEW", bar_ts=ts,
+                       wake_key=f"{sym}|trader_periodic|PERIODIC_REVIEW|{ts[:16]}",
+                       detail={"interval_minutes": interval_minutes})
+        wid = watcher.emit(ev)
+        if wid is None:
+            continue                    # 重复唤醒抑制（AGT-008）
+        # 预算熔断（与 analyzer.py 的日额度检查同源：llm_analysis_run）
+        bud = conn.execute("SELECT budget_cny FROM experiment_run WHERE run_id = ?",
+                           (run_id,)).fetchone()
+        used = conn.execute(
+            "SELECT COALESCE(SUM(CAST(cost_cny AS REAL)),0) FROM llm_analysis_run"
+            " WHERE run_id = ?", (run_id,)).fetchone()[0]
+        if bud and Decimal(str(used)) >= Decimal(str(bud["budget_cny"])):
+            audit(conn, "llm_budget_exceeded", actor="trader_periodic",
+                  detail={"symbol": sym, "at": ts})
+            continue
+        # 极简 DecisionContext + rendered 提示词（§22.4 基准精简版；
+        # trader_fn 真实签名是 (ctx, rendered)，单参数调用会 TypeError）
+        ctx = {"symbol": sym, "virtual_now": ts, "wake_reason": "PERIODIC_REVIEW",
+               "interval_minutes": interval_minutes,
+               "active_plans": plans, "recent_wakes": act}
+        rendered = (
+            "你是 TraderResearchAgent，只负责审议已有入场计划，不是下单器。\n"
+            f"标的:{sym};虚拟时间:{ts};唤醒原因:PERIODIC_REVIEW"
+            f"(每{interval_minutes}分钟定期审议)。\n"
+            f"当前活动计划数:{plans};近期唤醒:{act}。\n"
+            "只输出 JSON（不要任何其他文字）:"
+            '{"agent_action":"APPROVE"|"VETO"|"NO_DECISION",'
+            '"reason":"一句话理由"}。'
+            "VETO=否决并撤单;NO_DECISION=维持现状或无实质变化。"
+            "不得发明价格/数量/新计划。"
+        )
+        try:
+            verdict = trader_fn(ctx, rendered)
+        except BaseException as exc:    # 护栏：审议失败不得杀死 runner
+            audit(conn, "trader_periodic_failed", actor="trader_periodic",
+                  detail={"symbol": sym, "error": str(exc)[:200], "at": ts})
+            continue
+        n += 1
+        if isinstance(verdict, dict):
+            _v = str(verdict.get("agent_action", "")).upper()
+        else:
+            _v = str(verdict or "").upper()   # 测试 fake 直接返回字符串
+        if _v.startswith("VETO") or "否决" in str(verdict):
+            conn.execute(
+                "UPDATE signal SET status = 'agent_rejected' WHERE symbol = ?"
+                " AND run_id IS ? AND status = 'active'", (sym, run_id))
+            audit(conn, "trader_periodic_veto", actor="trader",
+                  detail=_json.dumps({"symbol": sym, "at": ts}, ensure_ascii=False))
+            try:
+                from ..notifications.push_render import (
+                    CHANNEL_OPS, render_decision_push, route_channel)
+                from ..notifications.outbox import enqueue as _enq
+                _reason = str(verdict.get("reason", "")) if isinstance(verdict, dict) else str(verdict)
+                _t, _b = render_decision_push(conn, sym, "VETO", None, None,
+                                              reason_text=_reason[:100])
+                _enq(conn, route_channel("p1", actionable=False), _t, _b,
+                     dedup_key=f"pveto:{run_id}:{sym}:{ts[11:16]}", priority="p1")
+                _t2, _b2 = render_decision_push(conn, sym, "VETO", None, None,
+                                                reason_text=_reason[:100])
+                _enq(conn, CHANNEL_OPS, _t2, _b2,
+                     dedup_key=f"pveto-ops:{run_id}:{sym}:{ts[11:16]}", priority="p2")
+            except Exception:
+                pass
+    conn.commit()
+    return n
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--symbols", required=True)
@@ -107,6 +209,8 @@ def main() -> None:
                     help="接入价格行为 Playbook（big_yang=大阳不破确定性策略）")
     ap.add_argument("--trader", action="store_true",
                     help="Agent 轨消融：Playbook 信号须经 Trader LLM 审议（对照组不加）")
+    ap.add_argument("--trader-interval", type=int, default=0,
+                    help="Trader 定期审议间隔（虚拟分钟，0=仅事件触发）")
     ap.add_argument("--run-id", default=None,
                     help="复用已创建的实验（API/Worker 拉起路径；不再新建/作废）")
     ap.add_argument("--account-id", default="minute-main")
@@ -122,8 +226,10 @@ def main() -> None:
     if args.analyze:
         from ..llm.analyzer import Analyzer
         from ..llm.client import openai_compatible_client
+        from ..model_roles import resolve as _resolve_role
         analyzer = Analyzer(conn, call_llm=openai_compatible_client(),
-                            daily_budget_cny=Decimal("50"), model_env="CHEAP_MODEL",
+                            daily_budget_cny=Decimal("50"),
+                            model_env=_resolve_role(conn, "cheap_worker") or "CHEAP_MODEL",
                             max_output_tokens=int(cfg.llm.cheap_max_output_tokens))
         print("LLM 分析：structured_extraction_only")
 
@@ -247,11 +353,13 @@ def main() -> None:
         from ..llm.client import openai_compatible_client
         _call = openai_compatible_client()
         def trader_fn(ctx, rendered):
-            out, _ = _call("CHEAP_MODEL", rendered, 800)
+            # §22.12：Trader 用 trader_fast 角色（env TRADER_FAST_MODEL，
+            # 缺省回落 CHEAP_MODEL）；角色绑定记录落库可审计。
+            from ..model_roles import resolve as _resolve_role
+            role_model = _resolve_role(conn, "trader_fast") or "CHEAP_MODEL"
+            out, _ = _call(role_model, rendered, 800)
             return out
         print("Trader Agent 轨：ON（LLM 审议仅引用 EntryPlan）")
-    if analyzer is not None:
-        analyzer_holder["az"] = analyzer
     # 按分钟时间轴推进
 
     current_day = None
@@ -298,13 +406,45 @@ def main() -> None:
             _wid = watcher.periodic_review(ts, interval_minutes=5)
             if _wid:
                 n_wakes += 1
+        # Trader 定期审议（§22.2 PERIODIC_REVIEW；interval=0 关闭；wake_key
+        # 去重防重复烧钱；预算熔断跳过并告警。LLM 只能维持/否决已有
+        # EntryPlan，绝不自由定价）。
+        if args.trader and args.trader_interval > 0 and trader_fn is not None:
+            _vmin = _virtual_minutes(ts)
+            if _vmin % args.trader_interval == 0:
+                _trader_periodic_review(
+                    conn, engine, symbols, ts, args.trader_interval,
+                    trader_fn, run_id)
             _last_review.v = _slot + day          # 回放内全部 created_at 用虚拟时间
-        conn.execute("UPDATE experiment_run SET status='running' WHERE run_id=?",
-                     (run_id,))
+        # 状态守卫：取消立即生效、暂停真正挂起。原无条件 UPDATE 会把
+        # cancelled 覆写回 running，产生幽灵实验永久占用区间（RPL-009 误挡）。
+        _st = conn.execute("SELECT status FROM experiment_run WHERE run_id=?",
+                           (run_id,)).fetchone()
+        if _st is None:
+            print(f"[runner] {run_id} 实验记录不存在，终止回放")
+            break
+        if _st["status"] == "cancelled":
+            print(f"[runner] {run_id} 已被用户取消，终止回放")
+            break
+        while _st["status"] == "paused":
+            time.sleep(1.0)
+            conn.commit()
+            _st = conn.execute("SELECT status FROM experiment_run WHERE run_id=?",
+                               (run_id,)).fetchone()
+            if _st is None or _st["status"] == "cancelled":
+                break
+        if _st is None or _st["status"] == "cancelled":
+            break
+        # 心跳：仅在 created/paused 时认领为 running；已 running 则幂等空操作，
+        # 绝不覆写 cancelled。
+        conn.execute(
+            "UPDATE experiment_run SET status='running' WHERE run_id=?"
+            " AND status IN ('created','paused')", (run_id,))
         conn.execute(
             "INSERT OR REPLACE INTO system_metric(name, at, value_json) VALUES"
             " ('runner_virtual_now', ?, ?)",
-            (run_id, json.dumps({"virtual_now": ts}, ensure_ascii=False)))
+            (run_id, json.dumps({"virtual_now": ts, "wall_at": utcnow()},
+                                 ensure_ascii=False)))
         conn.commit()
         if current_day != day:
             if current_day is not None:
@@ -441,36 +581,40 @@ def _playbook_day(conn, engine, loop, pb_daily, pb_agg, day):
                 (sym, f"{nxt}%")).fetchone()
             if row:
                 next_open = _D(str(row["open"]))
-        out = run_day(conn, engine, sym, hist, day, next_open)
+        out = run_day(conn, engine, sym, hist, day, next_open, trader_fn=trader_fn, run_id=run_id)
         if out.get("orders") or out.get("reason"):
             print(f"  [big_yang] {sym} {day}: {out}")
         record_fill_or_nofill(conn, day, sym, engine)
 
 
 def _postmarket_review(conn, day):
-    """每日复盘：确定性初筛 + （可选）LLM 深研，产出次日候选。不回放历史。"""
-    from ..nightly import deterministic_screen, deep_research, ScreenParams
+    """每日复盘（EOD）：只做确定性初筛并入队待深研。LLM 深研已移出回放主循环
+    （P0 根治：回放永不等待 LLM；深研由 worker/前端按需触发
+    nightly.run_pending_deep_research）。"""
+    from ..nightly import deterministic_screen, queue_deep_research, ScreenParams
     from decimal import Decimal as _D
     cands = deterministic_screen(conn, day, ScreenParams(min_avg_amount_20d=_D("1000000")))
-    line = f"[复盘] {day} 初筛候选 {len(cands)}: " + ",".join(
-        f"{c.symbol}(#{c.rank})" for c in cands[:8])
-    if analyzer_holder.get("az") is not None and cands:
-        notes = deep_research(conn, day, cands, analyzer_holder["az"], limit=10)
-        ok_n = sum(1 for n in notes if n.get("ok"))
-        line += f"；深研 {ok_n}/{len(notes)} 成功"
-    print(line)
-
-
-analyzer_holder: dict = {}
+    n_pending = queue_deep_research(conn, day, cands)
+    print(f"[复盘] {day} 初筛候选 {len(cands)}，已入队待深研 {n_pending}"
+          f"（LLM 由 worker 按需触发）")
+    # §14.1 P2：晚间摘要入 outbox（历史回放不真发 QQ，投递可审计 SIM-004）
+    try:
+        from ..notifications.outbox import enqueue
+        enqueue(conn, "qq", f"📋 盘后复盘 {day}",
+                f"初筛候选 {len(cands)} 只，已入队待深研 {n_pending}。"
+                f"完整复盘包见网页复盘页。",
+                dedup_key=f"eod-review:{day}", priority="p2")
+    except Exception:
+        pass
 
 
 def _eod(conn, loop, day, engine, prices):
     from datetime import datetime as _dt
     try:
         loop.end_of_day(day, prices or {})
-        try:   # 复盘 LLM 失败不得杀死 runner（状态假 running 的教训）
+        try:   # 复盘失败不得杀死 runner（状态假 running 的教训）
             _postmarket_review(conn, day)
-        except Exception as exc:
+        except BaseException as exc:
             from ..db import audit as _a3
             _a3(conn, "postmarket_review_failed", actor="runner",
                 detail={"day": day, "error": str(exc)[:200]})
