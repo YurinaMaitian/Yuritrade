@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import Response, APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from src.market_assistant import MODULE_VERSION
@@ -577,6 +577,144 @@ def register_assistant_routes(
                 "active_topics": topics,
                 "llm_usage": llm_usage,
             }
+        finally:
+            conn.close()
+
+    @router.get("/live/dashboard")
+    def live_dashboard(account: str = "advisor_portfolio") -> dict:
+        """实时工作台总数据（v38）：用量统计+模拟盘+便利贴+文件+简报。"""
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            return {
+                "usage": lw.usage_stats(conn),
+                "paper": lw.paper_overview(conn, account),
+                "board": lw.sticky_board(conn),
+                "files": lw.files_list(conn),
+                "briefings": lw.briefings(conn),
+                "watch": lw.list_watch(conn),
+                "reviews": lw.review_packages(conn),
+                "discovery": lw.discovery_list(conn),
+                "thoughts": lw.trader_thoughts(conn),
+                "candidates": lw.advisor_candidates(conn),
+                "real_trading": "disabled",
+            }
+        finally:
+            conn.close()
+
+    @router.post("/live/reset")
+    def live_reset(body: dict) -> dict:
+        """级联重置模拟仓（存档式：旧账户封存+决策链收口+审计，不动记忆）。"""
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            acc = body.get("account", "advisor_portfolio")
+            reason = body.get("reason", "")
+            if not reason.strip():
+                raise HTTPException(status_code=400, detail="重置必须填写原因（审计要求）")
+            return lw.reset_paper_account(conn, acc, reason,
+                                          initial_cash=body.get("initial_cash"))
+        except KeyError:
+            raise HTTPException(status_code=404, detail="account not found")
+        finally:
+            conn.close()
+
+    @router.post("/live/notes")
+    def live_add_note(body: dict) -> dict:
+        """便利贴：写一条置顶便签（user 或 agent 目标）。"""
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            content = (body.get("content") or "").strip()
+            if not content:
+                raise HTTPException(status_code=400, detail="content 必填")
+            nid = lw.add_note(conn, content,
+                              pinned=bool(body.get("pinned", True)),
+                              source=body.get("source", "user"))
+            return {"note_id": nid}
+        finally:
+            conn.close()
+
+    @router.get("/live/chat")
+    def live_chat(conversation: str = "general") -> dict:
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            return {"messages": lw.chat_list(conn, conversation)}
+        finally:
+            conn.close()
+
+    @router.post("/live/chat")
+    def live_chat_send(body: dict) -> dict:
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            return lw.chat_send(conn, body.get("message", ""),
+                                 conversation=body.get("conversation", "general"),
+                                 decision_id=body.get("decision_id"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            conn.close()
+
+    @router.get("/live/chart")
+    def live_chart(symbol: str, account: str = "advisor_portfolio") -> dict:
+        """单标的 K 线 + 买卖点标注（B/S 标记来自该账户成交）。"""
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            return lw.symbol_chart(conn, symbol, fills_account=account)
+        finally:
+            conn.close()
+
+    @router.get("/live/watch")
+    def live_watch() -> dict:
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            return {"symbols": lw.list_watch(conn)}
+        finally:
+            conn.close()
+
+    @router.post("/live/watch")
+    def live_watch_add(body: dict) -> dict:
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            lw.add_watch(conn, body.get("symbol", ""), body.get("note", ""))
+            return {"ok": True}
+        finally:
+            conn.close()
+
+    @router.post("/live/watch/remove")
+    def live_watch_remove(body: dict) -> dict:
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            lw.remove_watch(conn, body.get("symbol", ""))
+            return {"ok": True}
+        finally:
+            conn.close()
+
+    @router.get("/live/review-export")
+    def live_review_export(plan_date: str):
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            md = lw.export_review_markdown(conn, plan_date)
+            return Response(content=md, media_type="text/markdown; charset=utf-8",
+                            headers={"Content-Disposition":
+                                     f"attachment; filename=review-{plan_date}.md"})
+        finally:
+            conn.close()
+
+    @router.post("/live/notes/unpin")
+    def live_unpin(body: dict) -> dict:
+        from ..market_assistant import live_workbench as lw
+        conn = ma_db.open_db(db_file)
+        try:
+            lw.unpin_note(conn, body["note_id"])
+            return {"ok": True}
         finally:
             conn.close()
 

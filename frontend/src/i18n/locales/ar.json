@@ -96,7 +96,9 @@
     "researchLab": "مختبر الأبحاث",
     "simLab": "Market Assistant",
     "replayLab": "Simulation Lab",
-    "auditPage": "Strategy Audit"
+    "auditPage": "Strategy Audit",
+    "liveWorkbench": "Live Workbench",
+    "liveWorkbench怎么用": "Live quotes, pushes, topics and usage dashboard"
   },
   "researchArtifacts": {
     "compareTitle": "مقارنة المراجعات",

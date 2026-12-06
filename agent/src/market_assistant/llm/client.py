@@ -37,6 +37,11 @@ def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]
             text = text.split("\n", 1)[1].rsplit("```", 1)[0]
         data = json.loads(text)
         usage = client.get_last_run_info() if hasattr(client, "get_last_run_info") else None
+        # v38：token 用量挂到 call 上供 analyzer 落库（不改 2 元组返回签名）
+        try:
+            call.last_usage = dict(usage) if usage else None
+        except Exception:
+            call.last_usage = None
         cost = Decimal("0.01")   # TokenPlus 免费额度期间按保底计；精确口径以 provider 账单为准
         return data, cost
     return call

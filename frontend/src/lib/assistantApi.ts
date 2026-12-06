@@ -42,6 +42,36 @@ export const assistantApi = {
     req<{ wakes: any[] }>(`/audit/wakes?run_id=${encodeURIComponent(runId)}`),
   auditValidations: () => req<{ validations: any[] }>("/audit/validations"),
   auditTrader: () => req<{ decisions: any[] }>("/audit/trader-decisions"),
+  liveAddWatch: (body: { symbol: string; note?: string }) =>
+    req<{ ok: boolean }>("/live/watch", {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  liveRemoveWatch: (symbol: string) =>
+    req<{ ok: boolean }>("/live/watch/remove", {
+      method: "POST", body: JSON.stringify({ symbol }),
+    }),
+  liveChart: (symbol: string, account: string = "advisor_portfolio") =>
+    req<any>(`/live/chart?symbol=${encodeURIComponent(symbol)}&account=${encodeURIComponent(account)}`),
+  liveChat: (conversation: string = "general") =>
+    req<{ messages: any[] }>(`/live/chat?conversation=${encodeURIComponent(conversation)}`),
+  liveChatSend: (body: { message: string; conversation?: string; decision_id?: string }) =>
+    req<{ msg_id: string; response: string; status: string }>("/live/chat", {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  liveDashboard: () =>
+    req<any>("/live/dashboard"),
+  liveReset: (body: { account: string; reason: string }) =>
+    req<{ archived_account: string; chains_closed: number }>("/live/reset", {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  liveAddNote: (body: { content: string; pinned?: boolean; source?: string }) =>
+    req<{ note_id: string }>("/live/notes", {
+      method: "POST", body: JSON.stringify(body),
+    }),
+  liveUnpin: (noteId: string) =>
+    req<{ ok: boolean }>("/live/notes/unpin", {
+      method: "POST", body: JSON.stringify({ note_id: noteId }),
+    }),
   liveStatus: () =>
     req<{ date: string; events_today: number; docs_fetched_today: number;
           minute_bars_today: number; notification_outbox: Record<string, number>;

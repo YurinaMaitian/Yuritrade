@@ -96,7 +96,9 @@
     "researchLab": "研究实验室",
     "simLab": "市场辅助",
     "replayLab": "模拟实验室",
-    "auditPage": "策略审计"
+    "auditPage": "策略审计",
+    "liveWorkbench": "实时工作台",
+    "liveWorkbench怎么用": "实时行情、推送、议题与用量监控仪表盘"
   },
   "researchArtifacts": {
     "compareTitle": "修订比较",

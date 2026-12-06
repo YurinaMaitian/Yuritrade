@@ -1,0 +1,396 @@
+"""实时工作台数据层（v38）：统计、模拟盘总览、便利贴、文件/简报、级联重置。"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from typing import Optional
+
+
+# ---------------------------------------------------------------------------
+# 统计：token / 唤醒 / 行动
+# ---------------------------------------------------------------------------
+
+def usage_stats(conn: sqlite3.Connection) -> dict:
+    today = _now()[:10]
+    row_all = conn.execute(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(CAST(cost_cny AS REAL)),0) AS cost,"
+        " COALESCE(SUM(tokens_in),0) AS tin, COALESCE(SUM(tokens_out),0) AS tout"
+        " FROM llm_analysis_run").fetchone()
+    row_today = conn.execute(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(CAST(cost_cny AS REAL)),0) AS cost,"
+        " COALESCE(SUM(tokens_in),0) AS tin, COALESCE(SUM(tokens_out),0) AS tout"
+        " FROM llm_analysis_run WHERE substr(created_at,1,10)=?", (today,)).fetchone()
+    wakes = conn.execute("SELECT COUNT(*) FROM market_wake_event").fetchone()[0]
+    wakes_today = conn.execute(
+        "SELECT COUNT(*) FROM market_wake_event WHERE substr(created_at,1,10)=?",
+        (today,)).fetchone()[0]
+    actions = conn.execute("SELECT COUNT(*) FROM decision_validity").fetchone()[0]
+    actions_today = conn.execute(
+        "SELECT COUNT(*) FROM decision_validity WHERE substr(created_at,1,10)=?",
+        (today,)).fetchone()[0]
+    return {
+        "today": {"calls": row_today["n"], "cost": round(row_today["cost"], 4),
+                  "tokens_in": row_today["tin"], "tokens_out": row_today["tout"],
+                  "wakes": wakes_today, "actions": actions_today},
+        "total": {"calls": row_all["n"], "cost": round(row_all["cost"], 4),
+                  "tokens_in": row_all["tin"], "tokens_out": row_all["tout"],
+                  "wakes": wakes, "actions": actions},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 模拟盘总览：NAV 曲线 / 持仓 / 成交
+# ---------------------------------------------------------------------------
+
+def paper_overview(conn: sqlite3.Connection,
+                   account_id: Optional[str] = None) -> dict:
+    acc = account_id or "advisor_portfolio"
+    nav_rows = conn.execute(
+        "SELECT at, nav, cash FROM nav_snapshot WHERE account_id=?"
+        " ORDER BY at", (acc,)).fetchall()
+    lots = conn.execute(
+        "SELECT symbol, quantity, cost_price, acquired_date FROM position_lot"
+        " WHERE account_id=? AND quantity>0", (acc,)).fetchall()
+    fills = conn.execute(
+        "SELECT fill_id, order_id, symbol, side, quantity, price, amount,"
+        " fee, source_ts, created_at FROM paper_fill"
+        " WHERE account_id=? ORDER BY created_at DESC LIMIT 50", (acc,)).fetchall()
+    acc_row = conn.execute(
+        "SELECT cash, initial_cash FROM paper_account WHERE account_id=?",
+        (acc,)).fetchone()
+    return {
+        "account_id": acc,
+        "nav_curve": [{"day": r["at"], "nav": r["nav"], "cash": r["cash"]}
+                      for r in nav_rows],
+        "positions": [dict(r) for r in lots],
+        "recent_fills": [dict(r) for r in fills],
+        "cash": acc_row["cash"] if acc_row else None,
+        "initial_cash": acc_row["initial_cash"] if acc_row else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 决策便利贴：ACTIVE 论点卡 + 置顶便签
+# ---------------------------------------------------------------------------
+
+def sticky_board(conn: sqlite3.Connection) -> dict:
+    theses = conn.execute(
+        "SELECT t.thesis_id, t.symbol, t.playbook_id, t.thesis_statement,"
+        " t.invalidation_json, t.hypothetical_view, t.as_of,"
+        " v.decision_id, v.valid_until, v.status"
+        " FROM ex_ante_thesis t JOIN decision_validity v"
+        " ON v.decision_id = t.decision_id"
+        " WHERE v.status = 'ACTIVE' ORDER BY t.created_at DESC LIMIT 20").fetchall()
+    notes = conn.execute(
+        "SELECT note_id, content, source, created_at FROM user_note"
+        " WHERE pinned = 1 ORDER BY created_at DESC LIMIT 10").fetchall()
+    plans = conn.execute(
+        "SELECT plan_id, plan_date, plan_note FROM premarket_plan"
+        " ORDER BY created_at DESC LIMIT 3").fetchall()
+    return {
+        "theses": [dict(r) for r in theses],
+        "pinned_notes": [dict(r) for r in notes],
+        "premarket": [dict(r) for r in plans],
+    }
+
+
+def add_note(conn: sqlite3.Connection, content: str,
+             pinned: bool = True, source: str = "user") -> str:
+    from .reviews import save_user_note
+    nid = save_user_note(conn, _now()[:10], content, source=source)
+    if pinned:
+        conn.execute("UPDATE user_note SET pinned=1 WHERE note_id=?", (nid,))
+        conn.commit()
+    return nid
+
+
+def unpin_note(conn: sqlite3.Connection, note_id: str) -> None:
+    conn.execute("UPDATE user_note SET pinned=0 WHERE note_id=?", (note_id,))
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# 文件浏览 + 简报
+# ---------------------------------------------------------------------------
+
+def files_list(conn: sqlite3.Connection, limit: int = 20) -> list:
+    rows = conn.execute(
+        "SELECT doc_id, source_id, source_url, title, published_at, fetched_at,"
+        " sha256 FROM official_document ORDER BY fetched_at DESC LIMIT ?",
+        (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def briefings(conn: sqlite3.Connection, limit: int = 20) -> list:
+    rows = conn.execute(
+        "SELECT notif_id, title, body, priority, status, created_at"
+        " FROM notification ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# 级联重置（存档式，非提示词欺骗）
+# ---------------------------------------------------------------------------
+
+def reset_paper_account(conn: sqlite3.Connection, account_id: str,
+                        reason: str, actor: str = "user",
+                        initial_cash: Optional[str] = None) -> dict:
+    """重置：旧账户封存 → ACTIVE 决策链级联收口 → position_revision+1 → 新账户。"""
+    from .db import audit, utcnow
+    old = conn.execute("SELECT * FROM paper_account WHERE account_id=?",
+                       (account_id,)).fetchone()
+    if old is None:
+        raise KeyError(account_id)
+    ts = utcnow()
+    archived_id = (f"archived:{account_id}:" + ts[:19].replace(chr(58), chr(45)) + "-" + uuid.uuid4().hex[:6])
+    conn.execute("UPDATE paper_account SET account_id=? WHERE account_id=?",
+                 (archived_id, account_id))
+    n_close = 0
+    for t in ("decision_validity",):
+        cur = conn.execute(
+            f"UPDATE {t} SET status='SUPERSEDED' WHERE status='ACTIVE'")
+        n_close += cur.rowcount
+    new_rev = f"rev-reset-{ts[:10]}"
+    new_cash = str(initial_cash) if initial_cash else old["initial_cash"]
+    audit(conn, "paper_account_reset", actor=actor,
+          detail={"old_account": archived_id, "new_revision": new_rev,
+                  "chains_closed": n_close, "reason": reason[:300],
+                  "initial_cash": new_cash})
+    conn.execute(
+        "INSERT INTO paper_account(account_id, label, initial_cash, cash,"
+        " created_at) VALUES (?,?,?,?,?)",
+        (account_id, f"reset:{account_id}", new_cash, new_cash, ts))
+    conn.commit()
+    return {"archived_account": archived_id, "chains_closed": n_close,
+            "new_revision": new_rev}
+
+
+
+
+# ---------------------------------------------------------------------------
+# 关注股（用户自定义，喂动态行情池）
+# ---------------------------------------------------------------------------
+
+def list_watch(conn: sqlite3.Connection) -> list:
+    return [dict(r) for r in conn.execute(
+        "SELECT symbol, note, created_at FROM user_watch ORDER BY created_at").fetchall()]
+
+
+def add_watch(conn: sqlite3.Connection, symbol: str, note: str = "") -> None:
+    sym = symbol.strip().upper()
+    if not sym:
+        raise ValueError("symbol 必填")
+    conn.execute("INSERT OR REPLACE INTO user_watch(symbol, note, created_at)"
+                 " VALUES (?,?,?)", (sym, note, _now()))
+    conn.commit()
+
+
+def remove_watch(conn: sqlite3.Connection, symbol: str) -> None:
+    conn.execute("DELETE FROM user_watch WHERE symbol=?", (symbol.strip().upper(),))
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# 复盘包 + Trader 心里话
+# ---------------------------------------------------------------------------
+
+def review_packages(conn: sqlite3.Connection, limit: int = 14) -> list:
+    """每晚 postmarket_review 一行=一个复盘包（可导出 Markdown）。"""
+    rows = conn.execute(
+        "SELECT review_id, plan_date, next_day_plan, created_at FROM postmarket_review"
+        " ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def export_review_markdown(conn: sqlite3.Connection, plan_date: str) -> str:
+    from .reviews import export_review_package
+    return export_review_package(conn, plan_date)
+
+
+def trader_thoughts(conn: sqlite3.Connection, limit: int = 15) -> list:
+    """心里话：最近 Trader 审议的原文理由（审计快照）。"""
+    rows = conn.execute(
+        "SELECT at, detail_json FROM audit_log"
+        " WHERE action IN ('trader_periodic_veto','decision_flip_without_new_evidence')"
+        " ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
+    out = []
+    for r in rows:
+        try:
+            d = json.loads(r["detail_json"])
+        except Exception:
+            continue
+        entry = {"at": r["at"]}
+        for k in ("symbol", "reason", "verdict", "detail"):
+            if k in d:
+                entry[k] = d[k]
+        out.append(entry)
+    return out
+
+def advisor_candidates(conn: sqlite3.Connection, limit: int = 20) -> list:
+    """它看好的：advisor_tiering 最近批次的推荐/观察分档。"""
+    rows = conn.execute(
+        "SELECT night_id, candidate_json, tier, policy_action FROM advisor_tiering"
+        " WHERE tier != '回避' ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    out = []
+    for r in rows:
+        try:
+            cj = json.loads(r["candidate_json"])
+        except Exception:
+            cj = {}
+        out.append({"night": r["night_id"], "symbol": cj.get("symbol"),
+                    "grade": (cj.get("struct_annotation") or {}).get("struct_grade"),
+                    "tier": r["tier"], "action": r["policy_action"]})
+    return out
+
+
+
+
+# ---------------------------------------------------------------------------
+# 发现层（快讯/热榜线索）+ 单标的 K线（含买卖点标注数据）
+# ---------------------------------------------------------------------------
+
+def discovery_list(conn: sqlite3.Connection, limit: int = 30) -> list:
+    """发现层线索：L2 快媒体 + 热榜（不含官方文档，那是另一面板）。"""
+    rows = conn.execute(
+        "SELECT discovery_id, adapter_id, route_id, title, canonical_url,"
+        " retrieved_at, coverage_flags FROM discovery_item"
+        " WHERE adapter_id IN ('l2_flash','dailyhot','social')"
+        " ORDER BY retrieved_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def symbol_chart(conn: sqlite3.Connection, symbol: str,
+                 fills_account: str = "advisor_portfolio",
+                 limit: int = 240) -> dict:
+    """单标的 K 线数据 + 买卖点标注（B/S 标记来自成交记录）。
+
+    symbol 形如 600176.SH。bar 用 minute_bar（akshare_daily 日线优先，
+    无则任意 source 聚合）。返回 None 字段时前端显示无数据。
+    """
+    sym = symbol.strip().upper()
+    if not sym:
+        raise ValueError("symbol 必填")
+    bars = conn.execute(
+        "SELECT bar_end_ts, open, high, low, close, volume FROM minute_bar"
+        " WHERE symbol = ? ORDER BY bar_end_ts DESC LIMIT ?", (sym, limit)
+    ).fetchall()
+    bars = list(reversed(bars))
+    marks = conn.execute(
+        "SELECT symbol, side, quantity, price, source_ts FROM paper_fill"
+        " WHERE account_id = ? AND symbol = ? ORDER BY source_ts",
+        (fills_account, sym)).fetchall()
+    return {
+        "symbol": sym,
+        "bars": [dict(r) for r in bars],
+        "marks": [{"ts": m["source_ts"], "side": m["side"],
+                   "price": m["price"], "quantity": m["quantity"]}
+                  for m in marks],
+    }
+
+
+
+
+# ---------------------------------------------------------------------------
+# 盘中/盘后交流（§13.2 / §22.11 user_decision_conversation）
+# ---------------------------------------------------------------------------
+
+def chat_list(conn: sqlite3.Connection, conversation: str = "general",
+              limit: int = 30) -> list:
+    rows = conn.execute(
+        "SELECT msg_id, user_message, response, status, context_summary,"
+        " rendered_context_hash, created_at FROM user_decision_conversation"
+        " WHERE conversation_id=?"
+        " ORDER BY created_at DESC LIMIT ?", (conversation, limit)).fetchall()
+    return [dict(r) for r in reversed(rows)]
+
+
+def chat_send(conn: sqlite3.Connection, message: str,
+              conversation: str = "general",
+              decision_id: Optional[str] = None) -> dict:
+    """发一条消息 → 组装可见上下文 → 调 cheap_worker 生成回复。
+
+    纪律（§22.11）：上下文只含当时可见信息（持仓/活跃论点/简报标题/
+    快讯标题），不含任何未来数据；回复失败标 error 不阻塞。
+    LLM 不可用时返回 pending，由前端轮询或重试。
+    """
+    if not message.strip():
+        raise ValueError("消息不能为空")
+    from .db import utcnow
+    summary = _build_chat_context(conn)
+    msg_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO user_decision_conversation(msg_id, conversation_id,"
+        " decision_id, run_id, user_message, rendered_context_hash,"
+        " context_summary, status, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        (msg_id, conversation, decision_id, None, message.strip(),
+         _hash(summary), summary, "pending", utcnow()))
+    conn.commit()
+    reply, status = _chat_reply(conn, message.strip(), summary)
+    conn.execute("UPDATE user_decision_conversation SET response=?, status=?"
+                 " WHERE msg_id=?", (reply, status, msg_id))
+    conn.commit()
+    return {"msg_id": msg_id, "response": reply, "status": status}
+
+
+def _build_chat_context(conn: sqlite3.Connection) -> str:
+    """组装"当时可见"的聊天上下文（纯确定性，无未来数据）。"""
+    parts = []
+    pos = conn.execute(
+        "SELECT symbol, quantity, cost_price FROM position_lot"
+        " WHERE account_id='advisor_portfolio' AND quantity>0").fetchall()
+    if pos:
+        parts.append("当前模拟持仓: " + "; ".join(
+            f"{p['symbol']}×{p['quantity']}@{p['cost_price']}" for p in pos))
+    th = conn.execute(
+        "SELECT t.symbol, t.thesis_statement FROM ex_ante_thesis t"
+        " JOIN decision_validity v ON v.decision_id=t.decision_id"
+        " WHERE v.status='ACTIVE' ORDER BY t.created_at DESC LIMIT 3").fetchall()
+    if th:
+        parts.append("活跃决策: " + "; ".join(
+            f"{r['symbol']}({r['thesis_statement'][:40]})" for r in th))
+    bf = conn.execute(
+        "SELECT title FROM notification ORDER BY created_at DESC LIMIT 5").fetchall()
+    if bf:
+        parts.append("最近简报: " + "; ".join(b["title"][:30] for b in bf))
+    ds = conn.execute(
+        "SELECT title FROM discovery_item ORDER BY retrieved_at DESC LIMIT 5").fetchall()
+    if ds:
+        parts.append("最新发现: " + "; ".join(x["title"][:30] for x in ds))
+    return "\n".join(parts) if parts else "（暂无持仓/决策/简报上下文）"
+
+
+def _chat_reply(conn, message: str, context: str) -> tuple[str, str]:
+    from .model_roles import resolve as _resolve
+    model = _resolve(conn, "cheap_worker") or "CHEAP_MODEL"
+    system = (
+        "你是市场辅助系统的盘中交流助手。基于给定上下文回答用户问题；"
+        "上下文之外的信息不要编造；不输出买卖指令，只输出解释与参考；"
+        "语气简洁专业。若上下文不足以回答，明说不知道。")
+    prompt = f"{system}\n\n【当前可见上下文】\n{context}\n\n【用户】{message}"
+    try:
+        from .llm.client import openai_compatible_client
+        from .db import get_env_value
+        client = openai_compatible_client(
+            model_env=model, base_url=get_env_value("OPENAI_BASE_URL"),
+            api_key=get_env_value("OPENAI_API_KEY"))
+        data, _cost = client(prompt, 800)
+        if isinstance(data, dict):
+            txt = data.get("answer") or data.get("content") or json.dumps(
+                data, ensure_ascii=False)
+        else:
+            txt = str(data)
+        return txt[:1500], "ok"
+    except Exception as exc:
+        return f"（模型暂不可用：{type(exc).__name__}，消息已保存，可稍后重试）", "error"
+
+
+def _hash(s: str) -> str:
+    import hashlib
+    return hashlib.sha256(s.encode()).hexdigest()[:16]
+
+
+def _now() -> str:
+    from .db import utcnow
+    return utcnow()

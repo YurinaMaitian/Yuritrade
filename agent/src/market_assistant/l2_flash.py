@@ -38,7 +38,13 @@ CLS_URL = ("https://www.cls.cn/nodeapi/telegraphList?app=CailianpressWeb"
 def _get(url: str) -> str:
     req = urllib.request.Request(url, headers=_UA)
     with urllib.request.urlopen(req, timeout=15) as r:
-        return r.read().decode("utf-8", errors="replace")
+        raw = r.read()
+    # 中文财经站常见 GBK/GB2312 编码：先试 UTF-8，乱码则回落 gb18030
+    # （gb18030 兼容 GBK/GB2312，是国标全集）
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("gb18030", errors="replace")
 
 
 def fetch_ths_flash(fetch: Callable[[str], str] = _get,

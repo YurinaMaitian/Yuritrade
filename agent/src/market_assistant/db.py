@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 32
 
 # v6 迁移（对齐规格 v2）：证据链/时间戳/LLM 快照/回放与全市场表。
 # 既有表加列用幂等 ALTER；新表走 CREATE IF NOT EXISTS。
@@ -501,6 +501,35 @@ CREATE TABLE IF NOT EXISTS model_benchmark (
     cost_cny      REAL,
     verdict       TEXT NOT NULL,        -- approved/rejected/pending
     created_at    TEXT NOT NULL
+);
+"""
+
+_ALTER_V30 = [
+    ("llm_analysis_run", "tokens_in", "INTEGER"),    # v38 token 用量统计
+    ("llm_analysis_run", "tokens_out", "INTEGER"),
+    ("user_note", "pinned", "INTEGER NOT NULL DEFAULT 0"),  # 便利贴置顶
+]
+
+_SCHEMA_V31 = """
+CREATE TABLE IF NOT EXISTS user_watch (
+    symbol     TEXT PRIMARY KEY,
+    note       TEXT,
+    created_at TEXT NOT NULL
+);
+"""
+
+_SCHEMA_V32 = """
+CREATE TABLE IF NOT EXISTS user_decision_conversation (
+    msg_id          TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,      -- 默认 general；关联决策时=decision_id
+    decision_id     TEXT,
+    run_id          TEXT,
+    user_message    TEXT NOT NULL,
+    rendered_context_hash TEXT,          -- 当时上下文的哈希（审计）
+    context_summary TEXT NOT NULL,       -- 给模型看的可见信息摘要（持仓/论点/简报）
+    response        TEXT,
+    status          TEXT NOT NULL DEFAULT 'pending',  -- pending/ok/error
+    created_at      TEXT NOT NULL
 );
 """
 
@@ -1138,6 +1167,27 @@ def migrate(conn: sqlite3.Connection) -> None:
             (29, utcnow()),
         )
         current = 29
+    if current < 30:
+        _apply_alters(conn, _ALTER_V30)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (30, utcnow()),
+        )
+        current = 30
+    if current < 31:
+        conn.executescript(_SCHEMA_V31)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (31, utcnow()),
+        )
+        current = 31
+    if current < 32:
+        conn.executescript(_SCHEMA_V32)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (32, utcnow()),
+        )
+        current = 32
     conn.commit()
 
 

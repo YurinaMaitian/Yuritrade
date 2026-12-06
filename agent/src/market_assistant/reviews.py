@@ -131,22 +131,22 @@ def export_review_package(conn: sqlite3.Connection, plan_date: str) -> str:
     L.append("")
     L.append("## 3. 基准、技术-only 和消息账户对照")
     L.append(("```json\n" + review["account_compare_json"] + "\n```")
-             if review and review["account_compare_json"] != "null"
+             if review and review["account_compare_json"] not in (None, "null")
              else "_（缺：未运行对照账户）_")
     L.append("")
     L.append("## 4. 政策、财报和公司事件的后续进展")
     L.append(("```json\n" + review["event_followup_json"] + "\n```")
-             if review and review["event_followup_json"] != "[]"
+             if review and review["event_followup_json"] not in (None, "[]")
              else "_（缺：event_followup）_")
     L.append("")
     L.append("## 5. 采集延迟、重复聚类、实体错误和模型成本")
     L.append(("```json\n" + review["infra_issues_json"] + "\n```")
-             if review and review["infra_issues_json"] != "[]"
+             if review and review["infra_issues_json"] not in (None, "[]")
              else "_（缺：infra_issues）_")
     L.append("")
     L.append("## 6. 真实成交与系统建议的偏离")
     L.append(("```json\n" + review["user_deviation_json"] + "\n```")
-             if review and review["user_deviation_json"] != "[]"
+             if review and review["user_deviation_json"] not in (None, "[]")
              else "_（缺：user_deviation）_")
     L.append("")
     L.append("## 7. 用户意见和需要次日验证的问题")

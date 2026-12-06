@@ -118,6 +118,20 @@ class Analyzer:
             (run_id, self.model_env, purpose, input_hash,
              json.dumps(output, ensure_ascii=False) if output else None,
              str(cost), 1 if ok else 0, utcnow()))
+        # v38：token 用量尽力落库（call 挂了 last_usage 才有；没有不阻塞）
+        try:
+            _u = getattr(self.call_llm, "last_usage", None)
+            if _u:
+                ti = (_u.get("prompt_tokens") or _u.get("input_tokens")
+                      or _u.get("tokens_in"))
+                to = (_u.get("completion_tokens") or _u.get("output_tokens")
+                      or _u.get("tokens_out"))
+                if ti or to:
+                    self.conn.execute(
+                        "UPDATE llm_analysis_run SET tokens_in=?, tokens_out=?"
+                        " WHERE run_id=?", (ti, to, run_id))
+        except Exception:
+            pass
         self.conn.commit()
         return LlmResult(ok=ok, structured=output, cost_cny=cost,
                          model_env=self.model_env, error=error)

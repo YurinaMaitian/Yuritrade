@@ -1,96 +1,592 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+// ChatPanel 见文件底部
 import { assistantApi } from "@/lib/assistantApi";
 
-/** 实时工作台仪表盘（§13.2）：今日事件/采集/outbox/心跳。轮询 5s。 */
+/** 实时工作台 v4（v41）：内部 Tabs —— 总览 / 持仓与收益（双账户+饼图+K线买卖点）/ 它看好的 */
+
+function fmt(n: any) {
+  if (n === null || n === undefined) return "—";
+  const v = Number(n);
+  return isNaN(v) ? String(n) : v.toLocaleString("zh-CN");
+}
+
+function NavCurve({ points, h = 120 }: { points: { day: string; nav: string }[]; h?: number }) {
+  if (!points || points.length < 2)
+    return <div className="text-xs text-[#a2937c] py-8 text-center">NAV 数据将从开盘后积累（当前 {points?.length ?? 0} 个点）</div>;
+  const vals = points.map((p) => Number(p.nav));
+  const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+  const W = 640;
+  const path = points.map((p, i) => {
+    const x = (i / (points.length - 1)) * W;
+    const y = h - ((Number(p.nav) - min) / span) * (h - 14) - 7;
+    return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const up = vals[vals.length - 1] >= vals[0];
+  return (
+    <svg viewBox={`0 0 ${W} ${h}`} className="w-full" style={{ height: h }}>
+      <path d={path} fill="none" stroke={up ? "#2e7d4f" : "#b0452e"} strokeWidth="2" />
+    </svg>
+  );
+}
+
+function Pie({ items, size = 150 }: { items: { label: string; value: number }[]; size?: number }) {
+  const total = items.reduce((s, i) => s + i.value, 0) || 1;
+  const colors = ["#b0452e", "#8a6a1f", "#2e7d4f", "#5b7a99", "#a2937c", "#7a5ba8"];
+  let acc = 0;
+  const R = size / 2, C = 2 * Math.PI * (R - 12);
+  return (
+    <div className="flex items-center gap-3">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+        <g transform={`rotate(-90 ${R} ${R})`}>
+          {items.map((it, i) => {
+            const frac = it.value / total;
+            const dash = `${frac * C} ${C}`;
+            const el = (
+              <circle key={i} cx={R} cy={R} r={R - 12} fill="none"
+                stroke={colors[i % colors.length]} strokeWidth="20"
+                strokeDasharray={dash} strokeDashoffset={-acc * C} />
+            );
+            acc += frac;
+            return el;
+          })}
+        </g>
+        <text x={R} y={R - 2} textAnchor="middle" className="text-sm font-bold" fill="#3d2f1f">{(total).toFixed(0)}</text>
+        <text x={R} y={R + 12} textAnchor="middle" className="text-[8px]" fill="#a2937c">总成本</text>
+      </svg>
+      <ul className="text-[11px] space-y-0.5">
+        {items.map((it, i) => (
+          <li key={i} className="flex items-center gap-1">
+            <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: colors[i % colors.length] }} />
+            <span>{it.label}</span>
+            <span className="text-[#a2937c] ml-1">{((it.value / total) * 100).toFixed(0)}%</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function CandleChart({ bars, marks }: { bars: any[]; marks: any[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  if (!bars || bars.length === 0)
+    return <div className="text-xs text-[#a2937c] py-8 text-center">该标的暂无 K 线数据</div>;
+  const show = bars.slice(-120);
+  const W = 720, H = 200, pad = 8;
+  const highs = show.map((b) => Number(b.high)), lows = show.map((b) => Number(b.low));
+  const max = Math.max(...highs), min = Math.min(...lows), span = max - min || 1;
+  const bw = (W - pad * 2) / show.length;
+  const x = (i: number) => pad + i * bw + bw / 2;
+  const y = (p: number) => H - pad - ((p - min) / span) * (H - pad * 2);
+  const markTs = new Map(marks.map((m) => [String(m.ts).slice(0, 16), m]));
+  return (
+    <div ref={ref} className="overflow-x-auto">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[560px]">
+        {show.map((b, i) => {
+          const o = Number(b.open), c = Number(b.close);
+          const up = c >= o;
+          const color = up ? "#b0452e" : "#2e7d4f";
+          const ts = String(b.bar_end_ts).slice(0, 16);
+          const mark = markTs.get(ts);
+          return (
+            <g key={i}>
+              <line x1={x(i)} y1={y(Number(b.high))} x2={x(i)} y2={y(Number(b.low))} stroke={color} strokeWidth="1" />
+              <rect x={x(i) - bw * 0.35} y={y(Math.max(o, c))} width={bw * 0.7}
+                height={Math.max(1, Math.abs(y(o) - y(c)))} fill={color} />
+              {mark && (
+                <g>
+                  <circle cx={x(i)} cy={y(Number(mark.price))} r="6" fill={mark.side === "buy" ? "#b0452e" : "#2e7d4f"} stroke="#fff" strokeWidth="1.5" />
+                  <text x={x(i)} y={y(Number(mark.price)) - 9} textAnchor="middle" fontSize="9" fontWeight="bold"
+                    fill={mark.side === "buy" ? "#b0452e" : "#2e7d4f"}>
+                    {mark.side === "buy" ? "B" : "S"}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+        <text x={pad} y="12" fontSize="9" fill="#a2937c">{max.toFixed(2)}</text>
+        <text x={pad} y={H - 2} fontSize="9" fill="#a2937c">{min.toFixed(2)}</text>
+      </svg>
+      <div className="text-[10px] text-[#a2937c] mt-1">
+        最近 {show.length} 根 bar · B=买入成交 S=卖出成交（悬停标记看价格）
+        {marks.length > 0 && <span className="ml-2">该标的历史成交 {marks.length} 笔</span>}
+      </div>
+    </div>
+  );
+}
+
+const SEEN_KEY = "ma_seen_files";
+function useSeen() {
+  const [seen, setSeen] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || "[]")); } catch { return new Set(); }
+  });
+  const mark = (id: string) => setSeen((s) => {
+    const n = new Set(s); n.add(id);
+    localStorage.setItem(SEEN_KEY, JSON.stringify([...n]));
+    return n;
+  });
+  return [seen, mark] as const;
+}
+
+type Tab = "overview" | "portfolio" | "picks";
+const ACCOUNTS = [
+  { id: "advisor_portfolio", label: "它的模拟盘" },
+  { id: "real", label: "我的真实账户" },
+];
+
 export default function LiveWorkbenchPage() {
+  const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [watchSym, setWatchSym] = useState("");
+  const [showReset, setShowReset] = useState(false);
+  const [resetReason, setResetReason] = useState("");
+  const [resetCash, setResetCash] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [account, setAccount] = useState("advisor_portfolio");
+  const [chartSym, setChartSym] = useState("");
+  const [chart, setChart] = useState<any>(null);
+  const [seen, markSeen] = useSeen();
+  const timer = useRef<any>(null);
 
+  const load = () =>
+    assistantApi.liveDashboard().then((d) => setData(d)).catch((e) => setErr(String(e)));
   useEffect(() => {
-    let alive = true;
-    const tick = () =>
-      assistantApi.liveStatus().then((d) => alive && setData(d)).catch((e) => alive && setErr(String(e)));
-    tick();
-    const t = setInterval(tick, 5000);
-    return () => { alive = false; clearInterval(t); };
+    load();
+    timer.current = setInterval(load, 8000);
+    return () => clearInterval(timer.current);
   }, []);
 
-  if (err) return <p className="text-xs text-[#b0452e]">实时状态加载失败: {err}</p>;
-  if (!data) return <p className="text-xs text-[#a2937c]">实时工作台连接中…</p>;
+  useEffect(() => {
+    if (tab === "portfolio" && chartSym) {
+      assistantApi.liveChart(chartSym, account).then(setChart).catch(() => setChart(null));
+    }
+  }, [tab, chartSym, account]);
 
-  const ob = data.notification_outbox || {};
-  const stat = (k: string) => ob[k] ?? 0;
-  const stale = !data.last_heartbeat;
+  if (err) return <p className="text-xs text-[#b0452e] p-4">工作台加载失败: {err}</p>;
+  if (!data) return <p className="text-xs text-[#a2937c] p-4">实时工作台连接中…</p>;
+
+  const u = data.usage || { today: {}, total: {} };
+  const paper = data.paper || { nav_curve: [], positions: [], recent_fills: [] };
+  const board = data.board || { theses: [], pinned_notes: [], premarket: [] };
+  const isReal = account === "real";
+  const initCash = Number(paper.initial_cash || 100000);
+  const lastNav = paper.nav_curve?.length ? Number(paper.nav_curve[paper.nav_curve.length - 1].nav) : null;
+  const pnl = lastNav !== null ? ((lastNav - initCash) / initCash * 100) : null;
+  const pieItems = (paper.positions || []).map((p: any) => ({
+    label: p.symbol, value: Number(p.quantity) * Number(p.cost_price) || 0,
+  }));
+
+  const card = "rounded-xl bg-[#faf6ef] p-4 dark:bg-[#2a251e] min-w-0";
+  const big = "text-2xl font-bold tabular-nums leading-tight";
+  const label = "text-[11px] text-[#a2937c] mb-1";
+  const listBox = "mt-2 space-y-1 max-h-44 overflow-y-auto pr-1 text-[12px]";
+  const tabCls = (t: Tab) =>
+    `px-4 py-1.5 rounded-lg text-[13px] ${tab === t ? "bg-[#3d2f1f] text-[#faf6ef] font-bold" : "bg-[#f5ecd9] text-[#6b5844] hover:bg-[#e8dcc8]"}`;
+
+  const addNote = () => {
+    if (!note.trim()) return;
+    assistantApi.liveAddNote({ content: note, pinned: true }).then(() => { setNote(""); setMsg("便签已贴上"); load(); });
+  };
+  const addWatch = () => {
+    if (!watchSym.trim()) return;
+    assistantApi.liveAddWatch({ symbol: watchSym }).then(() => { setWatchSym(""); load(); });
+  };
+  const doReset = () => {
+    if (!resetReason.trim()) { setMsg("重置必须填写原因"); return; }
+    const body: any = { account: "advisor_portfolio", reason: resetReason };
+    if (resetCash.trim()) body.initial_cash = resetCash.trim();
+    assistantApi.liveReset(body).then((r: any) => {
+      setMsg(`已重置：${r.archived_account} 封存，收口 ${r.chains_closed} 条链`);
+      setShowReset(false); setResetReason(""); setResetCash(""); load();
+    });
+  };
 
   return (
-    <div className="space-y-3 p-4">
-      <h2 className="text-sm font-semibold">
-        实时工作台
-        <span className="ml-2 rounded bg-[#f5ecd9] px-1 text-[10px] text-[#8a6a1f]">
-          {data.live_paper_mode}
+    <div className="p-5 space-y-4 w-full" style={{ maxWidth: "1500px" }}>
+      <div className="flex items-center gap-2 flex-wrap">
+        <h1 className="text-xl font-bold tracking-tight">实时工作台</h1>
+        <span className="rounded bg-[#fde8e8] px-1.5 py-0.5 text-[10px] text-[#b0452e]">真实自动交易已禁用</span>
+        {msg && <span className="text-[11px] text-[#2e7d4f]">{msg}</span>}
+        <div className="flex-1" />
+        <div className="flex gap-1.5">
+          {(["overview", "portfolio", "picks"] as Tab[]).map((t) => (
+            <button key={t} onClick={() => setTab(t)} className={tabCls(t)}>
+              {t === "overview" ? "总览" : t === "portfolio" ? "持仓与收益" : "它看好的"}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => setShowReset(true)}
+          className="rounded border border-[#e8dcc8] px-2 py-1 text-[11px] text-[#b0452e] hover:bg-[#fde8e8]">
+          重置模拟仓…
+        </button>
+      </div>
+
+      {tab === "overview" && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+            {[
+              ["今日 token", fmt((u.today?.tokens_in ?? 0) + (u.today?.tokens_out ?? 0)), `入 ${fmt(u.today?.tokens_in)} / 出 ${fmt(u.today?.tokens_out)}`],
+              ["总 token", fmt((u.total?.tokens_in ?? 0) + (u.total?.tokens_out ?? 0)), `入 ${fmt(u.total?.tokens_in)} / 出 ${fmt(u.total?.tokens_out)}`],
+              ["Trader 唤醒", fmt(u.today?.wakes), `今日 / 累计 ${fmt(u.total?.wakes)}`],
+              ["Trader 行动", fmt(u.today?.actions), `今日 / 累计 ${fmt(u.total?.actions)}`],
+              ["LLM 调用", fmt(u.today?.calls), `今日 · ¥${u.today?.cost ?? 0}`],
+              ["累计成本", `¥${u.total?.cost ?? 0}`, `${fmt(u.total?.calls)} 次调用`],
+            ].map(([t, v, s]: any) => (
+              <div key={t} className={card}>
+                <div className={label}>{t}</div>
+                <div className={big}>{v}</div>
+                <div className="text-[10px] text-[#a2937c] mt-0.5">{s}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* 第二排：六宫格（每栏等宽，发现/复盘/关注股/心里话都有正经空间） */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className={card}>
+              <strong>决策便利贴</strong>
+              {board.theses?.length === 0 && <div className="text-[12px] text-[#a2937c] mt-2">暂无活跃决策</div>}
+              <div className="max-h-44 overflow-y-auto mt-2 space-y-2">
+                {board.theses?.map((t: any) => (
+                  <div key={t.thesis_id} className="rounded-lg bg-[#fffdf5] border border-[#e8dcc8] p-2.5 text-[12px]">
+                    <div className="flex justify-between"><strong>{t.symbol}</strong>
+                      <span className="text-[#a2937c] text-[10px]">{t.playbook_id}</span></div>
+                    <div className="mt-0.5">{t.thesis_statement}</div>
+                    <div className="text-[#b0452e] mt-1 text-[11px]">
+                      失效 {JSON.parse(t.invalidation_json || "[]")[0]?.below ?? "—"} · 至 {String(t.valid_until || "").slice(5, 16)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-1 pt-3">
+                <input value={note} onChange={(e) => setNote(e.target.value)}
+                  placeholder="写张便签" className="flex-1 rounded border border-[#e8dcc8] bg-transparent px-2 py-1.5 text-[12px]" />
+                <button onClick={addNote} className="rounded bg-[#e8dcc8] px-3 text-[12px] shrink-0">贴上</button>
+              </div>
+              <div className="max-h-20 overflow-y-auto mt-2 space-y-1">
+                {board.pinned_notes?.map((n: any) => (
+                  <div key={n.note_id} className="rounded-lg bg-[#f5ecd9] px-2 py-1.5 text-[12px] flex justify-between gap-2">
+                    <span>📌 {n.content}</span>
+                    <button onClick={() => assistantApi.liveUnpin(n.note_id).then(load)} className="text-[#a2937c] hover:text-[#b0452e] shrink-0">×</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className={card}>
+              <strong className="text-[13px]">收集文件（官方公告）</strong>
+              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
+                {data.files?.length === 0 && <div className="text-[#a2937c]">暂无</div>}
+                {data.files?.map((f: any) => (
+                  <div key={f.doc_id} className="flex gap-2 min-w-0">
+                    <span className="text-[#a2937c] shrink-0">{String(f.fetched_at || "").slice(5, 10)}</span>
+                    {f.source_url ? (
+                      <a href={f.source_url} target="_blank" rel="noreferrer" onClick={() => markSeen(f.doc_id)}
+                        title={f.title + "（点击在新标签打开原文）"}
+                        className={`truncate underline decoration-dotted underline-offset-2 ${
+                          seen.has(f.doc_id) ? "text-[#a2937c]" : "text-[#3d2f1f] hover:text-[#8a6a1f]"}`}>
+                        {f.title}
+                      </a>
+                    ) : (
+                      <button onClick={() => markSeen(f.doc_id)} title={f.title}
+                        className={`truncate text-left underline decoration-dotted underline-offset-2 ${
+                          seen.has(f.doc_id) ? "text-[#a2937c]" : "text-[#3d2f1f] hover:text-[#8a6a1f]"}`}>
+                        {f.title}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="text-[10px] text-[#a2937c] mt-2">灰色=已读；点击在新标签打开原文</div>
+            </div>
+
+            <div className={card}>
+              <strong className="text-[13px]">发现（快讯·热榜·社交）</strong>
+              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
+                {data.discovery?.length === 0 && <div className="text-[#a2937c]">暂无线索（worker 每 ~5 分钟轮询）</div>}
+                {data.discovery?.map((d: any) => (
+                  <div key={d.discovery_id} className="min-w-0">
+                    <span className="text-[#a2937c] text-[10px]">
+                      {d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}
+                    </span>{" "}
+                    {d.canonical_url ? (
+                      <a href={d.canonical_url} target="_blank" rel="noreferrer" className="truncate hover:text-[#8a6a1f]">
+                        {d.title}
+                      </a>
+                    ) : (
+                      <span className="truncate">{d.title}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className={card}>
+              <strong className="text-[13px]">复盘包 / 简报</strong>
+              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
+                {data.reviews?.length === 0 && <div className="text-[#a2937c]">暂无（EOD 后生成）</div>}
+                {data.reviews?.map((r: any) => (
+                  <div key={r.review_id} className="flex justify-between items-center gap-2">
+                    <span className="truncate">{r.plan_date} 复盘</span>
+                    <a href={`/api/assistant/live/review-export?plan_date=${r.plan_date}`} download
+                      className="shrink-0 rounded border border-[#e8dcc8] px-1.5 text-[11px] hover:bg-[#f5ecd9]">下载</a>
+                  </div>
+                ))}
+              </div>
+              {board.premarket?.[0] && (
+                <div className="text-[10px] text-[#a2937c] pt-2 mt-2 border-t border-[#e8dcc8]">
+                  盘前 {board.premarket[0].plan_date}: {board.premarket[0].plan_note || "—"}
+                </div>
+              )}
+            </div>
+
+            <div className={card}>
+              <strong className="text-[13px]">我的关注股</strong>
+              <div className="flex gap-1 mt-2">
+                <input value={watchSym} onChange={(e) => setWatchSym(e.target.value)}
+                  placeholder="如 600176 / 515880"
+                  className="flex-1 rounded border border-[#e8dcc8] bg-transparent px-2 py-1 text-[12px]" />
+                <button onClick={addWatch} className="rounded bg-[#e8dcc8] px-2 text-[12px] shrink-0">加</button>
+              </div>
+              <div className="mt-2 space-y-1 max-h-40 overflow-y-auto text-[12px]">
+                {data.watch?.length === 0 && <div className="text-[#a2937c]">还没关注任何标的</div>}
+                {data.watch?.map((w: any) => (
+                  <div key={w.symbol} className="flex justify-between">
+                    <span>{w.symbol}</span>
+                    <button onClick={() => assistantApi.liveRemoveWatch(w.symbol).then(load)}
+                      className="text-[#a2937c] hover:text-[#b0452e]">×</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className={card}>
+              <strong className="text-[13px]">Trader 心里话</strong>
+              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
+                {data.thoughts?.length === 0 && <div className="text-[#a2937c]">暂无审议记录</div>}
+                {data.thoughts?.map((t: any, i: number) => (
+                  <div key={i}>
+                    <span className="text-[#a2937c] text-[10px]">{String(t.at || "").slice(5, 16)}</span>{" "}
+                    <span className="text-[#b0452e]">{t.symbol ?? ""}</span> {t.reason ?? t.detail ?? JSON.stringify(t).slice(0, 80)}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+        </>
+      )}
+
+      {tab === "portfolio" && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <div className="flex gap-1.5">
+              {ACCOUNTS.map((a) => (
+                <button key={a.id} onClick={() => { setAccount(a.id); setChartSym(""); setChart(null); }}
+                  className={`px-3 py-1 rounded-lg text-[12px] ${account === a.id ? "bg-[#3d2f1f] text-[#faf6ef] font-bold" : "bg-[#f5ecd9] text-[#6b5844]"}`}>
+                  {a.label}
+                </button>
+              ))}
+            </div>
+            {isReal && <span className="text-[11px] text-[#8a6a1f]">真实账户数据来自你的成交上报（QQ/网页），上报入口明天接通</span>}
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+            <div className={`${card} xl:col-span-2`}>
+              <div className="flex items-baseline justify-between">
+                <strong>{isReal ? "我的收益" : "模拟盘盈亏"}
+                  <span className="text-[10px] font-normal text-[#a2937c] ml-1">本金 ¥{fmt(initCash)}</span></strong>
+                <span className={pnl === null ? "text-[#a2937c] text-xl font-bold" : pnl >= 0 ? "text-[#2e7d4f] text-xl font-bold" : "text-[#b0452e] text-xl font-bold"}>
+                  {pnl === null ? "—" : `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%`}
+                </span>
+              </div>
+              <NavCurve points={paper.nav_curve} h={160} />
+            </div>
+            <div className={card}>
+              <strong className="text-[13px]">持仓分布</strong>
+              <div className="mt-3">
+                {pieItems.length === 0
+                  ? <div className="text-[12px] text-[#a2937c] py-6 text-center">空仓{cashNote(paper)}</div>
+                  : <Pie items={pieItems} />}
+              </div>
+              <div className="text-[10px] text-[#a2937c] mt-2">现金 ¥{fmt(paper.cash)}</div>
+            </div>
+          </div>
+
+          <div className={`${card}`}>
+            <strong className="text-[13px]">持仓明细 & K 线</strong>
+            {paper.positions?.length === 0
+              ? <div className="text-[12px] text-[#a2937c] mt-2">暂无持仓{isReal ? "（上报成交后显示）" : ""}</div>
+              : (
+                <div className="mt-2">
+                  <table className="w-full text-[12px]">
+                    <thead><tr className="text-[#a2937c] text-left">
+                      <th className="py-1">标的</th><th>数量</th><th>成本</th><th>买入日</th><th>K线</th></tr></thead>
+                    <tbody>{paper.positions.map((p: any, i: number) => (
+                      <tr key={i} className="border-t border-[#e8dcc8]">
+                        <td className="py-1">{p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.cost_price}</td><td>{p.acquired_date}</td>
+                        <td><button onClick={() => setChartSym(p.symbol)}
+                          className={`rounded px-2 py-0.5 text-[11px] ${chartSym === p.symbol ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>看图</button></td>
+                      </tr>))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            {chartSym && chart && (
+              <div className="mt-4 pt-3 border-t border-[#e8dcc8]">
+                <div className="text-[12px] text-[#a2937c] mb-1">{chart.symbol} · {account === "real" ? "真实" : "模拟"}成交标注</div>
+                <CandleChart bars={chart.bars} marks={chart.marks} />
+              </div>
+            )}
+            {chartSym && !chart && <div className="text-[12px] text-[#a2937c] mt-2">加载 {chartSym} K 线中…</div>}
+          </div>
+
+          {paper.recent_fills?.length > 0 && (
+            <div className={card}>
+              <strong className="text-[13px]">成交记录（最近 {paper.recent_fills.length} 笔）</strong>
+              <div className="max-h-52 overflow-y-auto mt-2">
+                <table className="w-full text-[12px]">
+                  <thead><tr className="text-[#a2937c] text-left"><th>时间</th><th>标的</th><th>方向</th><th>量</th><th>价</th><th>费用</th></tr></thead>
+                  <tbody>{paper.recent_fills.map((f: any) => (
+                    <tr key={f.fill_id} className="border-t border-[#e8dcc8]">
+                      <td>{(f.source_ts || "").slice(5, 16)}</td><td>{f.symbol}</td>
+                      <td className={f.side === "buy" ? "text-[#b0452e]" : "text-[#2e7d4f]"}>{f.side === "buy" ? "买" : "卖"}</td>
+                      <td>{fmt(f.quantity)}</td><td>{f.price}</td><td>{f.fee}</td>
+                    </tr>))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "picks" && (
+        <div className={card}>
+          <div className="flex items-baseline justify-between">
+            <strong>它看好的（每晚 nightly 自动筛选 + composer 分档）</strong>
+            <span className="text-[11px] text-[#a2937c]">等级 A=两中枢趋势背驰 / B=单中枢或盘背 / C=未完成结构</span>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-[12px] min-w-[640px]">
+              <thead><tr className="text-[#a2937c] text-left">
+                <th className="py-1.5">日期</th><th>代码</th><th>等级</th><th>分档</th><th>动作</th></tr></thead>
+              <tbody>
+                {data.candidates?.length === 0 && (
+                  <tr><td colSpan={5} className="py-6 text-center text-[#a2937c]">
+                    暂无候选——明早全市场宇宙播种后，每晚 20:00 自动更新
+                  </td></tr>)}
+                {data.candidates?.map((c: any, i: number) => (
+                  <tr key={i} className="border-t border-[#e8dcc8]">
+                    <td className="py-1.5">{c.night}</td>
+                    <td className="font-medium">{c.symbol ?? "—"}</td>
+                    <td>{c.grade ?? "—"}</td>
+                    <td><span className={c.tier === "推荐" ? "text-[#2e7d4f] font-bold" : "text-[#8a6a1f]"}>{c.tier}</span></td>
+                    <td className="text-[#a2937c]">{c.action === "density_uplift" ? "政策升档" : "—"}</td>
+                  </tr>))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ===== 盘中/盘后交流（总览底部）===== */}
+      {tab === "overview" && <ChatPanel />}
+
+      {showReset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={() => setShowReset(false)}>
+          <div className="rounded-xl bg-[#fffdf5] p-5 w-[420px] shadow-xl text-sm" onClick={(e) => e.stopPropagation()}>
+            <strong className="text-base">级联重置模拟仓</strong>
+            <p className="text-[12px] text-[#a2937c] mt-2 leading-relaxed">
+              旧账户封存（历史可查），活跃决策链全部收口，记忆/复盘/经验/便签保留。
+            </p>
+            <input value={resetReason} onChange={(e) => setResetReason(e.target.value)} placeholder="重置原因（必填，进审计）"
+              className="w-full rounded border border-[#e8dcc8] bg-transparent px-2 py-1.5 text-[12px] mt-3" />
+            <input value={resetCash} onChange={(e) => setResetCash(e.target.value)} placeholder="新本金（留空沿用；建议 5000 贴近实盘）"
+              className="w-full rounded border border-[#e8dcc8] bg-transparent px-2 py-1.5 text-[12px] mt-2" />
+            <div className="flex gap-2 mt-4 justify-end">
+              <button onClick={() => setShowReset(false)} className="rounded border border-[#e8dcc8] px-3 py-1.5 text-[12px]">取消</button>
+              <button onClick={doReset} className="rounded bg-[#b0452e] text-white px-4 py-1.5 text-[12px]">确认重置</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function cashNote(paper: any) {
+  return paper.cash ? `（现金 ¥${fmt(paper.cash)}）` : "";
+}
+
+
+/** 盘中/盘后交流（v42）：底部全宽对话面板，关联当时可见上下文。 */
+function ChatPanel() {
+  const [msgs, setMsgs] = useState<any[]>([]);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  const load = () =>
+    assistantApi.liveChat().then((d: any) => setMsgs(d.messages || [])).catch(() => {});
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 6000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    boxRef.current?.scrollTo({ top: boxRef.current.scrollHeight });
+  }, [msgs]);
+
+  const send = () => {
+    if (!input.trim() || sending) return;
+    setSending(true);
+    assistantApi.liveChatSend({ message: input, conversation: "general" })
+      .then(() => { setInput(""); load(); })
+      .finally(() => setSending(false));
+  };
+
+  return (
+    <div className="rounded-xl bg-[#faf6ef] p-4 dark:bg-[#2a251e]">
+      <div className="flex items-baseline justify-between">
+        <strong className="text-[13px]">盘中 / 盘后交流</strong>
+        <span className="text-[10px] text-[#a2937c]">
+          回答基于当时可见上下文（持仓/决策/简报），不预测、不出买卖指令
         </span>
-        <span className="ml-1 rounded bg-[#fde8e8] px-1 text-[10px] text-[#b0452e]">
-          真实自动交易已禁用
-        </span>
-        {stale && (
-          <span className="ml-1 rounded bg-[#fde8e8] px-1 text-[10px] text-[#b0452e]">
-            ⚠ 无心跳（worker 可能停止）
-          </span>
+      </div>
+      <div ref={boxRef} className="mt-2 h-52 overflow-y-auto space-y-2 pr-1">
+        {msgs.length === 0 && (
+          <div className="text-[12px] text-[#a2937c] py-6 text-center">
+            向系统提问或讨论当前盘面——例如"巨石今天的回购公告你怎么看？"
+          </div>
         )}
-      </h2>
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        {[
-          ["今日事件", data.events_today],
-          ["今日采集文档", data.docs_fetched_today],
-          ["今日分钟 bar", data.minute_bars_today],
-          ["最后心跳", data.last_heartbeat ?? "—"],
-        ].map(([label, v]) => (
-          <div key={label as string} className="rounded-lg bg-[#faf6ef] p-2.5 text-xs dark:bg-[#2a251e]">
-            <div className="text-[#a2937c]">{label}</div>
-            <div className="text-base font-bold">{String(v)}</div>
+        {msgs.map((m: any) => (
+          <div key={m.msg_id} className="space-y-1">
+            <div className="flex justify-end">
+              <div className="rounded-lg bg-[#3d2f1f] text-[#faf6ef] px-3 py-1.5 text-[12px] max-w-[70%]">
+                {m.user_message}
+              </div>
+            </div>
+            <div className="flex justify-start">
+              <div className={`rounded-lg px-3 py-1.5 text-[12px] max-w-[80%] leading-relaxed ${
+                m.status === "error" ? "bg-[#fde8e8] text-[#b0452e]" : "bg-[#fffdf5] border border-[#e8dcc8]"}`}>
+                {m.response ?? <span className="text-[#a2937c]">思考中…</span>}
+              </div>
+            </div>
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-        <div className="rounded-lg bg-[#faf6ef] p-2.5 text-xs dark:bg-[#2a251e]">
-          <strong>LLM 用量（今日）</strong>
-          <div className="mt-1">调用 {data.llm_usage?.calls_today ?? 0} 次 · 成本 ¥{data.llm_usage?.cost_today_cny ?? 0}</div>
-          {Object.entries(data.llm_usage?.by_purpose ?? {}).map(([p, v]: any) => (
-            <div key={p} className="text-[#a2937c]">{p}: {v.calls} 次 / ¥{v.cost}</div>
-          ))}
-        </div>
-        <div className="rounded-lg bg-[#faf6ef] p-2.5 text-xs dark:bg-[#2a251e]">
-          <strong>QQ outbox</strong>
-          <span className="ml-2">待发送 {stat("pending")}</span>
-          <span className="ml-2 text-[#2e7d4f]">已发送 {stat("sent")}</span>
-          <span className="ml-2 text-[#b0452e]">失败 {stat("failed")}</span>
-        </div>
+      <div className="flex gap-2 mt-3">
+        <input value={input} onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && send()}
+          placeholder="问点什么…（Enter 发送）"
+          className="flex-1 rounded-lg border border-[#e8dcc8] bg-transparent px-3 py-2 text-[13px]" />
+        <button onClick={send} disabled={sending}
+          className="rounded-lg bg-[#3d2f1f] text-[#faf6ef] px-4 py-2 text-[13px] disabled:opacity-50">
+          {sending ? "…" : "发送"}
+        </button>
       </div>
-      {(data.active_topics?.length > 0) && (
-        <div className="rounded-lg bg-[#faf6ef] p-2.5 text-xs dark:bg-[#2a251e]">
-          <strong>活跃议题</strong>
-          {data.active_topics.map((t: any) => (
-            <div key={t.topic_id} className="mt-0.5">
-              <span className={t.priority === "p1" ? "text-[#b0452e] font-bold" : ""}>
-                [{t.priority === "p1" ? "P1" : "P2"}]
-              </span>{" "}
-              {t.title}
-              <span className="ml-1 text-[#a2937c]">{t.status}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {(data.intel_flash?.length > 0) && (
-        <div className="rounded-lg bg-[#faf6ef] p-2.5 text-xs dark:bg-[#2a251e]">
-          <strong>重要情报（L2 快讯最新）</strong>
-          {data.intel_flash.map((it: any, i: number) => (
-            <div key={i} className="mt-0.5">
-              <span className="text-[#a2937c]">{it.source_published_at ?? ""}</span>{" "}
-              {it.title}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

@@ -45,12 +45,23 @@ def main() -> int:
     interval = float(os.environ.get("QQ_OUTBOX_INTERVAL", "5"))
     print(f"[qq-worker] outbox 轮询启动：db={db} interval={interval}s"
           f" senders={sorted(dispatcher.senders)}")
+    loop_i = 0
     try:
         while True:
             r = dispatcher.dispatch_pending()
             if r.sent or r.failed:
                 print(f"[qq-worker] sent={r.sent} failed={r.failed}"
                       f" deferred={r.deferred}")
+            loop_i += 1
+            if loop_i % 10 == 0:      # v41：发现层轮询挂进 worker（~5min/次）
+                try:
+                    from src.market_assistant.l2_flash import poll_flash
+                    from src.market_assistant.discovery import fetch_discovery
+                    stats = poll_flash(conn)
+                    dh = fetch_discovery(conn)
+                    print(f"[qq-worker] flash={stats} dailyhot={dh}")
+                except Exception as _e:
+                    print(f"[qq-worker] discovery poll error: {_e}")
             time.sleep(interval)
     except KeyboardInterrupt:
         print("[qq-worker] 退出")
