@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-SCHEMA_VERSION = 26
+SCHEMA_VERSION = 27
 
 # v6 迁移（对齐规格 v2）：证据链/时间戳/LLM 快照/回放与全市场表。
 # 既有表加列用幂等 ALTER；新表走 CREATE IF NOT EXISTS。
@@ -448,6 +448,27 @@ CREATE TABLE IF NOT EXISTS hypothesis_validation (
     result_json    TEXT NOT NULL,
     in_sample      INTEGER NOT NULL DEFAULT 0,  -- 1=开发集内，不作有效性声明
     created_at     TEXT NOT NULL
+);
+"""
+
+_SCHEMA_V27 = """
+CREATE TABLE IF NOT EXISTS trader_memory (
+    memory_id       TEXT PRIMARY KEY,
+    memory_type     TEXT NOT NULL,      -- working|episodic|user_profile|semantic|procedural
+    run_id          TEXT,             -- working/episodic 需 run 隔离；semantic 可全局
+    owner_id        TEXT NOT NULL DEFAULT 'trader',
+    content         TEXT NOT NULL,
+    confidence_status TEXT NOT NULL DEFAULT 'unverified',
+    source_ids_json TEXT NOT NULL DEFAULT '[]',
+    source_hashes_json TEXT NOT NULL DEFAULT '[]',
+    observed_at     TEXT,               -- 事实观察时间
+    known_from      TEXT,               -- 公开可知时间（as-of 闸门）
+    valid_from      TEXT,
+    valid_to        TEXT,
+    created_at      TEXT NOT NULL,
+    created_by      TEXT NOT NULL DEFAULT 'trader',
+    approval_status TEXT NOT NULL DEFAULT 'auto',  -- user_profile/procedural 需 approved
+    supersedes_id   TEXT
 );
 """
 
@@ -1064,6 +1085,13 @@ def migrate(conn: sqlite3.Connection) -> None:
             (26, utcnow()),
         )
         current = 26
+    if current < 27:
+        conn.executescript(_SCHEMA_V27)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (27, utcnow()),
+        )
+        current = 27
     conn.commit()
 
 
