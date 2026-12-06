@@ -362,16 +362,45 @@ export default function LiveWorkbenchPage() {
             </div>
 
             <div className={card}>
-              <strong className="text-[13px]">Trader 心里话</strong>
-              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
-                {data.thoughts?.length === 0 && <div className="text-[#a2937c]">暂无审议记录</div>}
-                {data.thoughts?.map((t: any, i: number) => (
-                  <div key={i}>
-                    <span className="text-[#a2937c] text-[10px]">{String(t.at || "").slice(5, 16)}</span>{" "}
-                    <span className="text-[#b0452e]">{t.symbol ?? ""}</span> {t.reason ?? t.detail ?? JSON.stringify(t).slice(0, 80)}
-                  </div>
-                ))}
-              </div>
+              <strong className="text-[13px]">Trader 活动流水</strong>
+              <details open className="mt-2">
+                <summary className="text-[11px] text-[#a2937c] cursor-pointer">唤醒 {data.activity?.wakes?.length ?? 0} 次（最近）</summary>
+                <div className="mt-1 space-y-1 max-h-32 overflow-y-auto pr-1 text-[12px]">
+                  {(data.activity?.wakes || []).map((w: any, i: number) => (
+                    <div key={i} className="min-w-0">
+                      <span className="text-[#a2937c] text-[10px]">{String(w.bar_ts || w.created_at || "").slice(5, 16)}</span>{" "}
+                      <span className="font-medium">{w.symbol}</span>{" "}
+                      <span className="text-[#8a6a1f]">{w.wake_reason}</span>
+                    </div>
+                  ))}
+                  {(data.activity?.wakes || []).length === 0 && <div className="text-[#a2937c]">暂无唤醒</div>}
+                </div>
+              </details>
+              <details className="mt-2">
+                <summary className="text-[11px] text-[#a2937c] cursor-pointer">行动/审议 {data.activity?.decisions?.length ?? 0} 次</summary>
+                <div className="mt-1 space-y-1 max-h-32 overflow-y-auto pr-1 text-[12px]">
+                  {(data.activity?.decisions || []).map((d: any, i: number) => (
+                    <div key={i} className="min-w-0">
+                      <span className="text-[#a2937c] text-[10px]">{String(d.as_of || "").slice(5, 16)}</span>{" "}
+                      <span className="font-medium">{d.symbol ?? "?"}</span>{" "}
+                      <span className={d.status === "SUPERSEDED" ? "text-[#a2937c]" : "text-[#2e7d4f]"}>{d.status}</span>
+                    </div>
+                  ))}
+                  {(data.activity?.decisions || []).length === 0 && <div className="text-[#a2937c]">暂无审议</div>}
+                </div>
+              </details>
+              <details className="mt-2">
+                <summary className="text-[11px] text-[#a2937c] cursor-pointer">心里话（否决/翻转眼理由）</summary>
+                <div className="mt-1 space-y-1 max-h-28 overflow-y-auto pr-1 text-[12px]">
+                  {data.thoughts?.length === 0 && <div className="text-[#a2937c]">暂无</div>}
+                  {data.thoughts?.map((t: any, i: number) => (
+                    <div key={i}>
+                      <span className="text-[#a2937c] text-[10px]">{String(t.at || "").slice(5, 16)}</span>{" "}
+                      <span className="text-[#b0452e]">{t.symbol ?? ""}</span> {t.reason ?? t.detail ?? JSON.stringify(t).slice(0, 80)}
+                    </div>
+                  ))}
+                </div>
+              </details>
             </div>
           </div>
 

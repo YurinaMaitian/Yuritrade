@@ -102,8 +102,10 @@ def test_reset_cascade(tmp_path):
     assert c.execute("SELECT COUNT(*) FROM user_note").fetchone()[0] == 1
     assert c.execute("SELECT COUNT(*) FROM audit_log WHERE"
                      " action='paper_account_reset'").fetchone()[0] == 1
-    with pytest.raises(KeyError):
-        lw.reset_paper_account(c, "ghost", "x")
+    # v46：账户不存在=自动开户（不再 KeyError）
+    r3 = lw.reset_paper_account(c, "ghost", "开户")
+    assert r3["archived_account"] is None
+    assert c.execute("SELECT 1 FROM paper_account WHERE account_id='ghost'").fetchone()
 
 
 def test_files_and_briefings(tmp_path):

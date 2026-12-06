@@ -75,6 +75,64 @@ def _norm_item(route: str, idx: int, it: dict) -> dict:
     }
 
 
+
+# 发现层屏蔽词（娱乐圈等非金融噪声）：环境变量 DISCOVERY_BLOCK_KEYWORDS
+# 逗号分隔，默认覆盖常见娱乐类目；命中即丢弃（审计不计入，不进库）。
+DEFAULT_BLOCK_KEYWORDS = (
+    "明星,娱乐,综艺,演唱会,票房,出轨,离婚,婚礼,恋情,曝,瓜,粉丝,脱粉,"
+    "路透,杀青,开机,定妆,红毯,颁奖,选秀,偶像,塌房,声明"
+)
+
+
+def block_keywords() -> tuple[str, ...]:
+    raw = os.environ.get("DISCOVERY_BLOCK_KEYWORDS")
+    if raw is not None:
+        return tuple(k.strip() for k in raw.split(",") if k.strip())
+    return tuple(k for k in DEFAULT_BLOCK_KEYWORDS.split(",") if k.strip())
+
+
+# 财经白名单：默认模式下，标题须命中至少一个财经关键词才入库
+# （娱乐圈/社会百态/游戏/体育自然被过滤——比黑名单更彻底）。
+# DISCOVERY_MODE=blocklist 可切回旧黑名单模式（全榜收，仅挡娱乐词）。
+FINANCE_KEYWORDS = (
+    "股,基金,ETF,etf,指数,沪指,深指,恒指,科创,创业板,北交所,港股,美股,A股,"
+    "大盘,涨停,跌停,涨,跌,财报,年报,季报,营收,净利,利润,分红,回购,增持,"
+    "减持,并购,重组,上市,IPO,ipo,退市,停牌,复牌,ST,板块,题材,龙头,主力,"
+    "散户,融资,融券,杠杆,爆仓,央行,降准,加息,降息,MLF,LPR,GDP,CPI,PPI,"
+    "PMI,国债,地方债,债,汇率,人民币,美元,黄金,白银,原油,油价,天然气,"
+    "煤炭,钢铁,稀土,有色,铜,铝,锂,镍,芯片,半导体,AI,人工智能,算力,机器人,"
+    "新能源,光伏,储能,电池,电动车,智能驾驶,医药,医疗,创新药,白酒,食品,"
+    "地产,楼市,银行,券商,保险,信托,期货,外汇,北向,龙虎榜,大宗,订单,中标,"
+    "产能,涨价,降价,缺货,库存,出口,进口,关税,制裁,管制,补贴,专项债,"
+    "财爸,央妈,证监会,交易所,美联储,加息,非农数据,财报季,业绩,预告"
+)
+
+
+def finance_keywords() -> tuple[str, ...]:
+    raw = os.environ.get("DISCOVERY_FINANCE_KEYWORDS")
+    if raw is not None:
+        return tuple(k.strip() for k in raw.split(",") if k.strip())
+    return tuple(k for k in FINANCE_KEYWORDS.split(",") if k)
+
+
+def mode() -> str:
+    return os.environ.get("DISCOVERY_MODE", "allowlist")
+
+
+def is_relevant(title: str) -> bool:
+    """allowlist（默认）：命中任一财经关键词 → 保留；否则丢弃。
+    blocklist 模式：恒 True（由 is_blocked 负责过滤）。"""
+    if mode() != "allowlist":
+        return True
+    t = (title or "").lower()
+    return any(k.lower() in t for k in finance_keywords())
+
+
+def is_blocked(title: str) -> bool:
+    """命中屏蔽词 → 丢弃（返回 True）。金融内容不受影响。"""
+    t = (title or "").lower()
+    return any(k.lower() in t for k in block_keywords())
+
 def fetch_discovery(conn: sqlite3.Connection,
                     fetcher: Optional[Callable[[str], dict]] = None,
                     routes: Optional[tuple[str, ...]] = None) -> dict:
@@ -86,7 +144,7 @@ def fetch_discovery(conn: sqlite3.Connection,
     from .db import utcnow
     fn = fetcher or _default_fetch
     allowed = routes if routes is not None else whitelisted_routes()
-    new, seen, errs = 0, 0, 0
+    new, seen, errs, blocked = 0, 0, 0, 0
     now = utcnow()
     for route in allowed:
         try:
@@ -96,6 +154,9 @@ def fetch_discovery(conn: sqlite3.Connection,
             continue                          # 单路由失败不拖垮整轮（SRC-008）
         for idx, it in enumerate(_items_of(payload)):
             n = _norm_item(route, idx, it)
+            if is_blocked(n["title"]) or not is_relevant(n["title"]):
+                blocked += 1                  # v47：黑名单+财经白名单双过滤
+                continue
             raw_hash = hashlib.sha256(
                 json.dumps(n["raw"], sort_keys=True, ensure_ascii=False).encode()
             ).hexdigest()
@@ -116,4 +177,4 @@ def fetch_discovery(conn: sqlite3.Connection,
                  n["source_published_at"], now, now, "unverified", "{}"))
             new += 1
     conn.commit()
-    return {"new": new, "seen": seen, "errors": errs}
+    return {"new": new, "seen": seen, "errors": errs, "blocked": blocked}

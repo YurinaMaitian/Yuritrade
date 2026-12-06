@@ -596,6 +596,7 @@ def register_assistant_routes(
                 "reviews": lw.review_packages(conn),
                 "discovery": lw.discovery_list(conn),
                 "thoughts": lw.trader_thoughts(conn),
+                "activity": lw.trader_activity(conn),
                 "candidates": lw.advisor_candidates(conn),
                 "real_trading": "disabled",
             }

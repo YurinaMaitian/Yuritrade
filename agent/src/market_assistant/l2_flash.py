@@ -123,8 +123,13 @@ def poll_flash(conn: sqlite3.Connection,
             s["error"] += 1
             stats[name] = s
             continue
+        from .discovery import is_blocked
         for it in items:
             if not it.get("title"):
+                continue
+            from .discovery import is_relevant
+            if is_blocked(it["title"]) or not is_relevant(it["title"]):
+                s["blocked"] = s.get("blocked", 0) + 1   # v47 双过滤
                 continue
             sid = f"{name}:{it['id']}"
             raw = json.dumps(it, sort_keys=True, ensure_ascii=False)

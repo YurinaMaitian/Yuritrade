@@ -137,12 +137,24 @@ def briefings(conn: sqlite3.Connection, limit: int = 20) -> list:
 def reset_paper_account(conn: sqlite3.Connection, account_id: str,
                         reason: str, actor: str = "user",
                         initial_cash: Optional[str] = None) -> dict:
-    """重置：旧账户封存 → ACTIVE 决策链级联收口 → position_revision+1 → 新账户。"""
+    """重置：旧账户封存 → ACTIVE 决策链级联收口 → position_revision+1 → 新账户。
+    账户不存在时=开户初始化（首次点"重置"即建仓）。"""
     from .db import audit, utcnow
     old = conn.execute("SELECT * FROM paper_account WHERE account_id=?",
                        (account_id,)).fetchone()
     if old is None:
-        raise KeyError(account_id)
+        # v46：首次重置=开户（初始化语义），不报错
+        cash0 = str(initial_cash) if initial_cash else "100000"
+        from .db import audit as _audit
+        conn.execute("INSERT INTO paper_account(account_id, label, initial_cash,"
+                     " cash, created_at) VALUES (?,?,?,?,?)",
+                     (account_id, f"init:{account_id}", cash0, cash0, utcnow()))
+        _audit(conn, "paper_account_created", actor=actor,
+               detail={"account_id": account_id, "initial_cash": cash0,
+                       "reason": reason[:200]})
+        conn.commit()
+        return {"archived_account": None, "chains_closed": 0,
+                "new_revision": f"init-{cash0}"}
     ts = utcnow()
     archived_id = (f"archived:{account_id}:" + ts[:19].replace(chr(58), chr(45)) + "-" + uuid.uuid4().hex[:6])
     conn.execute("UPDATE paper_account SET account_id=? WHERE account_id=?",
@@ -389,6 +401,26 @@ def _chat_reply(conn, message: str, context: str) -> tuple[str, str]:
 def _hash(s: str) -> str:
     import hashlib
     return hashlib.sha256(s.encode()).hexdigest()[:16]
+
+
+
+
+def trader_activity(conn: sqlite3.Connection, limit: int = 20) -> dict:
+    """Trader 全部活动流水：唤醒事件（含 NO_CHANGE 去重后）+ 决策记录。
+
+    唤醒=MarketWatcher 发出的每个 wake_reason；行动=decision_validity 的
+    每次审议（APPROVE/VETO/NO_DECISION 的落库痕迹，status 字段即结果）。
+    """
+    wakes = conn.execute(
+        "SELECT symbol, strategy_id, wake_reason, bar_ts, created_at"
+        " FROM market_wake_event ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    decisions = conn.execute(
+        "SELECT v.decision_id, v.status, v.as_of, v.valid_until, t.symbol,"
+        " t.playbook_id FROM decision_validity v"
+        " LEFT JOIN ex_ante_thesis t ON t.decision_id = v.decision_id"
+        " ORDER BY v.created_at DESC LIMIT ?", (limit,)).fetchall()
+    return {"wakes": [dict(r) for r in wakes],
+            "decisions": [dict(r) for r in decisions]}
 
 
 def _now() -> str:

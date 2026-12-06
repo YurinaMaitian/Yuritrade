@@ -17,9 +17,9 @@ def _conn(tmp_path: Path):
 THS_HTML = (
     "<html><body>"
     '<a href="https://news.10jqka.com.cn/20261205/c66312345.shtml">'
-    "特朗普坚定支持英伟达CEO黄仁勋</a><span class=\"time\">10:25</span>"
+    "英伟达CEO黄仁勋 算力芯片板块大涨</a><span class=\"time\">10:25</span>"
     '<a href="https://news.10jqka.com.cn/20261205/c66312346.shtml">'
-    "国产储能产品海外爆单 订单排到明年</a><span class=\"time\">10:18</span>"
+    "储能板块海外爆单 订单排到明年</a><span class=\"time\">10:18</span>"
     "</body></html>"
 )
 
@@ -33,7 +33,7 @@ CLS_JSON = json.dumps({"data": {"roll_data": [
 def test_ths_flash_parse(tmp_path):
     items = fetch_ths_flash(fetch=lambda u: THS_HTML, pages=1)
     assert len(items) == 2
-    assert items[0]["title"] == "特朗普坚定支持英伟达CEO黄仁勋"
+    assert items[0]["title"] == "英伟达CEO黄仁勋 算力芯片板块大涨"
     assert items[0]["url"].startswith("https://news.10jqka.com.cn/")
     assert items[0]["ts"] == "10:25"
     assert items[0]["source"] == "同花顺快讯"

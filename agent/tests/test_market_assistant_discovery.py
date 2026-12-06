@@ -16,8 +16,8 @@ def _conn(tmp_path: Path):
 def _fetcher(route: str):
     data = {
         "weibo": {"data": [
-            {"id": "w1", "title": "某公司中标大单", "url": "http://x/1"},
-            {"id": "w2", "title": "另一传闻", "url": "http://x/2"}]},
+            {"id": "w1", "title": "某公司中标3.5亿大单", "url": "http://x/1"},
+            {"id": "w2", "title": "另一中标传闻", "url": "http://x/2"}]},
         "zhihu": {"data": [{"id": "z1", "title": "行业涨价讨论",
                             "url": "http://x/3"}]},
     }
