@@ -10,6 +10,12 @@
 
 from __future__ import annotations
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()          # 自动向上查找 .env：从 db.py 所在目录爬到仓库根
+except ImportError:
+    pass                   # 无 dotenv 的环境（如测试）静默跳过
+
 import json
 import sqlite3
 from datetime import datetime, timezone

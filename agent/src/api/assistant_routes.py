@@ -541,7 +541,7 @@ def register_assistant_routes(
             outbox = dict(conn.execute(
                 "SELECT status, COUNT(*) FROM notification GROUP BY status").fetchall())
             heartbeat = conn.execute(
-                "SELECT MAX(at) FROM system_metric WHERE metric='runner_virtual_now'"
+                "SELECT MAX(at) FROM system_metric WHERE name='runner_virtual_now'"
                 ).fetchone()[0]
             quotes = conn.execute(
                 "SELECT COUNT(*) FROM minute_bar WHERE substr(bar_end_ts,1,10)=?",
