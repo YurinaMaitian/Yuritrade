@@ -17,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional
 
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 29
 
 # v6 迁移（对齐规格 v2）：证据链/时间戳/LLM 快照/回放与全市场表。
 # 既有表加列用幂等 ALTER；新表走 CREATE IF NOT EXISTS。
@@ -469,6 +469,38 @@ CREATE TABLE IF NOT EXISTS trader_memory (
     created_by      TEXT NOT NULL DEFAULT 'trader',
     approval_status TEXT NOT NULL DEFAULT 'auto',  -- user_profile/procedural 需 approved
     supersedes_id   TEXT
+);
+"""
+
+_SCHEMA_V27B = """
+CREATE TABLE IF NOT EXISTS advisor_tiering (
+    tiering_id     TEXT PRIMARY KEY,
+    night_id       TEXT NOT NULL,          -- YYYY-MM-DD  nightly 批次
+    candidate_json TEXT NOT NULL,          -- 原始候选（不可变快照）
+    tier           TEXT NOT NULL,          -- 推荐|观察|回避
+    reason         TEXT NOT NULL,
+    policy_action  TEXT NOT NULL DEFAULT 'none',
+    shadow         INTEGER NOT NULL DEFAULT 1,   -- 1=影子（默认关闭期全为 1）
+    created_at     TEXT NOT NULL
+);
+"""
+
+_SCHEMA_V29 = """
+CREATE TABLE IF NOT EXISTS model_benchmark (
+    benchmark_id  TEXT PRIMARY KEY,
+    role          TEXT NOT NULL,        -- cheap_worker/trader_fast/reviewer_strong
+    model_name    TEXT NOT NULL,
+    dataset_id    TEXT NOT NULL,        -- 脱敏基准集标识
+    n_samples     INTEGER NOT NULL,
+    schema_pass   INTEGER NOT NULL,     -- 结构化输出通过率（%）
+    evidence_fidelity REAL,             -- 证据引用忠实度 0~1
+    field_error_rate REAL,              -- 关键字段错误率 0~1
+    conflict_detect  REAL,              -- 冲突识别正确率 0~1
+    p50_latency_s REAL, p95_latency_s REAL,
+    timeout_rate  REAL,
+    cost_cny      REAL,
+    verdict       TEXT NOT NULL,        -- approved/rejected/pending
+    created_at    TEXT NOT NULL
 );
 """
 
@@ -1092,6 +1124,20 @@ def migrate(conn: sqlite3.Connection) -> None:
             (27, utcnow()),
         )
         current = 27
+    if current < 28:
+        conn.executescript(_SCHEMA_V27B)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (28, utcnow()),
+        )
+        current = 28
+    if current < 29:
+        conn.executescript(_SCHEMA_V29)
+        conn.execute(
+            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (29, utcnow()),
+        )
+        current = 29
     conn.commit()
 
 
