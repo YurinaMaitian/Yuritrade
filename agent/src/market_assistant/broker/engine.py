@@ -477,6 +477,7 @@ class BrokerEngine:
             ref = mkt.low if order.side == "buy" else mkt.high
         else:
             ref = last
+        ref = Decimal(str(ref))   # v56 防御：调用方可能传 str（生产 collector 从 sqlite TEXT 取值）
         budget = self._bar_budget.get(order.symbol, 0)
         qty, price = self._fill_qty(order, ref, budget)
         if qty <= 0:

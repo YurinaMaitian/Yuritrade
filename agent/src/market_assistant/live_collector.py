@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
@@ -29,6 +30,15 @@ class LiveStats:
     pushed: int = 0
     analyzed: int = 0
     errors: int = 0
+
+
+def _safe_audit(conn: sqlite3.Connection, action: str, **kw) -> None:
+    """v54 最后防线：采集进程绝不能因审计写库失败而退出（重启循环×99 的教训）。
+    db.audit 内部已有 3 次重试 + 降级，这里再兜底一次异常路径。"""
+    try:
+        audit(conn, action, **kw)
+    except Exception as exc:  # pragma: no cover
+        print(f"[live-audit-failed] {action}: {exc}", file=sys.stderr)
 
 
 class LiveCollector:
@@ -57,8 +67,8 @@ class LiveCollector:
             self.stats.polls += 1
         except Exception as exc:
             self.stats.errors += 1
-            audit(self.conn, "live_poll_failed", actor="live",
-                  detail={"symbol": symbol6, "error": str(exc)[:200]})
+            _safe_audit(self.conn, "live_poll_failed", actor="live",
+                        detail={"symbol": symbol6, "error": str(exc)[:200]})
             return 0
         new = 0
         for a in anns:
@@ -90,8 +100,8 @@ class LiveCollector:
                             self.stats.analyzed += 1
             except Exception as exc:
                 self.stats.errors += 1
-                audit(self.conn, "live_doc_failed", actor="live",
-                      detail={"url": a.full_url, "error": str(exc)[:200]})
+                _safe_audit(self.conn, "live_doc_failed", actor="live",
+                            detail={"url": a.full_url, "error": str(exc)[:200]})
         return new
 
     _fetcher: Optional[Callable] = None

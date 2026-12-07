@@ -46,7 +46,7 @@ def add_daily_history(conn, sym, base="10.0", n_days=30, open_vol=50000):
 
 @pytest.fixture
 def env(tmp_path):
-    conn = ma_db.open_db(str(tmp_path / "opening.db"))
+    conn = ma_db.open_db(tmp_path / "opening.db")   # open_db 收 Path，不收 str
     add_daily_history(conn, SYM)
     acct = PaperAccount("acc_opening", Decimal("100000"))
     eng = BrokerEngine(acct, order_ttl_minutes=15)
@@ -56,7 +56,9 @@ def env(tmp_path):
 
 
 def _bar(ts, o, h, l, c, v):
-    return Bar(symbol=SYM, source_ts=ts, open=o, high=h, low=l, close=c, volume=v)
+    return Bar(symbol=SYM, source_ts=ts,
+               open=Decimal(str(o)), high=Decimal(str(h)),
+               low=Decimal(str(l)), close=Decimal(str(c)), volume=v)
 
 
 def _step(fr, hhmm, o, h, l, c, v):

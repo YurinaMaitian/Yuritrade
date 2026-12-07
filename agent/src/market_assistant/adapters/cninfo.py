@@ -63,17 +63,22 @@ class CninfoAnnouncement:
 
 ORG_LIST_URL = "http://www.cninfo.com.cn/new/data/szse_stock.json"
 _ORG_CACHE: dict[str, str] = {}
+_ORG_MISSING: set[str] = set()   # v54 负缓存：ETF 等非股票标的不在 cninfo 证券列表，
+                                  # 不缓存会让每个 tick 都重拉列表再抛异常（浪费+刷日志）
 
 
 def resolve_org_id(symbol6: str, fetcher: Fetcher) -> str:
     """查 cninfo 证券元数据拿 orgId（stock 参数必须 "代码,orgId"，只给代码返回空）。"""
     if symbol6 in _ORG_CACHE:
         return _ORG_CACHE[symbol6]
+    if symbol6 in _ORG_MISSING:
+        raise RuntimeError(f"cninfo 证券列表中找不到 {symbol6}")
     body = json.loads(fetcher(ORG_LIST_URL, None).decode("utf-8", errors="ignore"))
     for item in body.get("stockList", []):
         if item.get("code") == symbol6:
             _ORG_CACHE[symbol6] = item["orgId"]
             return item["orgId"]
+    _ORG_MISSING.add(symbol6)
     raise RuntimeError(f"cninfo 证券列表中找不到 {symbol6}")
 
 

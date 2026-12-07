@@ -18,6 +18,8 @@ except ImportError:
 
 import json
 import sqlite3
+import sys
+import time
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -1203,12 +1205,29 @@ def audit(
     actor: str = "system",
     detail: Optional[dict[str, Any]] = None,
 ) -> None:
-    """写审计日志（append-only，无更新/删除入口）。"""
-    conn.execute(
-        "INSERT INTO audit_log(at, actor, action, detail_json) VALUES (?, ?, ?, ?)",
-        (utcnow(), actor, action, json.dumps(detail or {}, ensure_ascii=False)),
-    )
-    conn.commit()
+    """写审计日志（append-only，无更新/删除入口）。
+
+    v54：撞 locked 重试 3 次（2s 间隔）。仍失败则降级——写 stderr 供
+    journald 捕获后继续执行。2026-12-07 collect 崩溃链教训：audit 抛异常
+    会让采集进程退出进重启循环；审计可事后从事务纪律审计补定位，
+    服务死亡造成的采集空窗代价更大。
+    """
+    payload = (utcnow(), actor, action,
+               json.dumps(detail or {}, ensure_ascii=False))
+    for attempt in range(3):
+        try:
+            conn.execute(
+                "INSERT INTO audit_log(at, actor, action, detail_json)"
+                " VALUES (?, ?, ?, ?)", payload)
+            conn.commit()
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc).lower() or attempt == 2:
+                break
+            time.sleep(2)
+    print(f"[audit-degraded] {action} actor={actor} "
+          f"detail={json.dumps(detail or {}, ensure_ascii=False)[:200]}",
+          file=sys.stderr)
 
 
 def record_metric(conn: sqlite3.Connection, name: str, value: dict[str, Any]) -> None:
