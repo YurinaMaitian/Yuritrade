@@ -237,7 +237,11 @@ def real_bar_source(symbols: list[str],
                         if cur.rowcount:
                             n_new += 1
                     latest = b
-                if db_conn is not None and n_new:
+                # v58 修复（2026-12-07 锁案根因）：INSERT OR IGNORE 即使全重复也会
+                # 隐式 BEGIN 写事务；n_new==0 时跳过 commit 会让事务挂到下一个新 bar
+                # （安静期=无限期），钉死 WAL 检查点、全局 database is locked。
+                # 此处必须无条件提交。
+                if db_conn is not None:
                     db_conn.commit()
                 if latest is not None:
                     out[sym] = latest
