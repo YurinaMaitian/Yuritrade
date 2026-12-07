@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import sqlite3
 import sys
 import time
@@ -122,9 +123,11 @@ def _fetch_list_exchange(fetch=None) -> list[dict]:
         rows = data
     except Exception as exc:
         print(f"[seed-list] 深交所拉取失败：{exc}", file=sys.stderr)
+    # v75.1 真实字段（2026-12-07 实测）：agdm=代码 / agjc=简称（HTML 包裹）/ agssrq=上市日期 / bk=板块
     for r in rows:
-        raw = str(r.get("zqdm") or r.get("gpdm") or r.get("证券代码") or "").strip()
-        name = str(r.get("gsjc") or r.get("gpjc") or r.get("公司简称") or "")
+        raw = str(r.get("agdm") or r.get("zqdm") or r.get("gpdm") or r.get("证券代码") or "").strip()
+        name_html = str(r.get("agjc") or r.get("gsjc") or r.get("gpjc") or r.get("公司简称") or "")
+        name = re.sub(r"<[^>]+>", "", name_html).strip()   # <a><u>平安银行</u></a> → 平安银行
         if not raw or not name:
             continue
         code = raw.zfill(6)
