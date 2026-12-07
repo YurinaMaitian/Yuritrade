@@ -382,13 +382,13 @@ export default function LiveWorkbenchPage() {
                 <summary className="text-[13px] text-[#a2937c] cursor-pointer">唤醒 {data.activity?.wakes?.length ?? 0} 次（最近）</summary>
                 <div className="mt-1 space-y-1 max-h-32 overflow-y-auto pr-1 text-[12px]">
                   {(data.activity?.wakes || []).map((w: any, i: number) => (
-                    <div key={i} className="min-w-0">
+                    <div key={i} className={"min-w-0" + (w.kind === "scheduler" ? " opacity-50" : "")}>
                       <span className="text-[#a2937c] text-xs">{String(w.bar_ts || w.created_at || "").slice(5, 16)}</span>{" "}
-                      <span className="font-medium">{w.symbol}</span>{" "}
-                      <span className="text-[#8a6a1f]">{w.wake_reason}</span>
+                      <span className="font-medium">{w.kind === "scheduler" ? "（调度心跳）" : w.symbol}</span>{" "}
+                      <span className="text-[#8a6a1f]">{w.kind === "scheduler" ? "本时段无实质变化" : w.wake_reason}</span>
                     </div>
                   ))}
-                  {(data.activity?.wakes || []).length === 0 && <div className="text-[#a2937c]">暂无唤醒</div>}
+                  {(data.activity?.wakes || []).length === 0 && <div className="text-[#a2937c]">暂无唤醒（上游今日：发现 {data.pipeline?.stages?.discovery_saved ?? "-"} / 唤醒 {data.pipeline?.stages?.wake ?? "-"} / Trader 调用 {data.pipeline?.stages?.actual_agent_call ?? "-"}）</div>}
                 </div>
               </details>
               <details className="mt-2">
@@ -401,7 +401,7 @@ export default function LiveWorkbenchPage() {
                       <span className={d.status === "SUPERSEDED" ? "text-[#a2937c]" : "text-[#2e7d4f]"}>{d.status}</span>
                     </div>
                   ))}
-                  {(data.activity?.decisions || []).length === 0 && <div className="text-[#a2937c]">暂无审议</div>}
+                  {(data.activity?.decisions || []).length === 0 && <div className="text-[#a2937c]">暂无审议（上游今日：EntryPlan {data.pipeline?.stages?.entry_plan ?? "-"} / 订单 {data.pipeline?.stages?.order ?? "-"} / 候选 {data.pipeline?.stages?.candidate ?? "-"}）</div>}
                 </div>
               </details>
               <details className="mt-2">

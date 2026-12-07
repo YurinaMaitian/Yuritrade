@@ -597,6 +597,7 @@ def register_assistant_routes(
                 "discovery": lw.discovery_list(conn),
                 "thoughts": lw.trader_thoughts(conn),
                 "activity": lw.trader_activity(conn),
+                "pipeline": __import__("agent.src.market_assistant.funnel_diagnose", fromlist=["summary"]).summary(conn),
                 "candidates": lw.advisor_candidates(conn),
                 "real_trading": "disabled",
             }

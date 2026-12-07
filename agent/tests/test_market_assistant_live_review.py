@@ -1,6 +1,6 @@
 """v60：盘中 5 分钟定期审议 + LLM 简报。"""
 import sqlite3
-from types import SimpleNamespace
+from decimal import Decimal
 
 import pytest
 

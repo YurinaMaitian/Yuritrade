@@ -452,8 +452,13 @@ def trader_activity(conn: sqlite3.Connection, limit: int = 20) -> dict:
             return dt.astimezone(timezone(timedelta(hours=8))).strftime("%m-%dT%H:%M")
         except ValueError:
             return x
+    # v70：NO_CHANGE 是调度器心跳，不是 Trader 回复——打 kind 标，前端折叠显示
+    # "本时段无实质变化"（拍板修正：显示成 Trader 回复是产品误导）
+    def _kind(row):
+        return "scheduler" if row["wake_reason"] == "NO_CHANGE" else "trader"
     return {"wakes": [{**dict(r), "bar_ts": _cst(r["bar_ts"]),
-                       "created_at": _cst(r["created_at"])} for r in wakes],
+                       "created_at": _cst(r["created_at"]),
+                       "kind": _kind(r)} for r in wakes],
             "decisions": [{**dict(r), "as_of": _cst(r["as_of"]),
                            "valid_until": _cst(r["valid_until"])} for r in decisions]}
 
