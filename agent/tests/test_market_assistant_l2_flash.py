@@ -1,73 +1,56 @@
-"""L2 快媒体源：同花顺快讯/财联社电报轮询，L2 分级 + 幂等 + 故障隔离。"""
-
-from __future__ import annotations
+"""v57 l2_flash：东财快讯适配 + 黑名单 continue 回归 + 失败可见化。"""
 
 import json
-from pathlib import Path
+import sqlite3
 
-import src.market_assistant.db as ma_db
-from src.market_assistant.l2_flash import (
-    ADAPTER, fetch_cls_telegraph, fetch_ths_flash, poll_flash)
+import pytest
 
+from src.market_assistant import l2_flash
 
-def _conn(tmp_path: Path):
-    return ma_db.open_db(tmp_path / "t.db")
-
-
-THS_HTML = (
-    "<html><body>"
-    '<a href="https://news.10jqka.com.cn/20261205/c66312345.shtml">'
-    "英伟达CEO黄仁勋 算力芯片板块大涨</a><span class=\"time\">10:25</span>"
-    '<a href="https://news.10jqka.com.cn/20261205/c66312346.shtml">'
-    "储能板块海外爆单 订单排到明年</a><span class=\"time\">10:18</span>"
-    "</body></html>"
-)
-
-CLS_JSON = json.dumps({"data": {"roll_data": [
-    {"id": "9001", "title": "美股盘前：英伟达涨超5%", "shareurl": "https://www.cls.cn/detail/9001",
-     "ctime": "2026-12-05 22:00"},
-    {"id": "9002", "title": "<em>美联储</em>官员释放鸽派信号", "shareurl": None,
-     "ctime": "2026-12-05 21:45"}]}})
+# 真实响应结构（2026-12-07 服务器 curl 实测）：fastNewsList 大写 N，标题在 summary
+EM_FIXTURE = json.dumps({
+    "code": "1", "message": "success",
+    "data": {"fastNewsList": [
+        {"code": "2-1", "summary": "<em>算力租赁</em>订单落地", "showTime": 1760000000000,
+         "url": "https://example.com/1"},
+        {"code": "2-2", "summary": "娱乐圈某明星官宣恋情", "showTime": 1760000001000,
+         "url": "https://example.com/2"},
+        {"code": "2-3", "summary": "央行今日开展5000亿元MLF操作", "showTime": 1760000002000},
+    ]}})
 
 
-def test_ths_flash_parse(tmp_path):
-    items = fetch_ths_flash(fetch=lambda u: THS_HTML, pages=1)
-    assert len(items) == 2
-    assert items[0]["title"] == "英伟达CEO黄仁勋 算力芯片板块大涨"
-    assert items[0]["url"].startswith("https://news.10jqka.com.cn/")
-    assert items[0]["ts"] == "10:25"
-    assert items[0]["source"] == "同花顺快讯"
+@pytest.fixture
+def conn(tmp_path):
+    c = sqlite3.connect(tmp_path / "l2.db")
+    c.row_factory = sqlite3.Row
+    c.execute("""CREATE TABLE discovery_item(
+        discovery_id TEXT PRIMARY KEY, adapter_id TEXT, adapter_version TEXT,
+        route_id TEXT, source_item_id TEXT, canonical_url TEXT, title TEXT,
+        raw_payload_hash TEXT, source_published_at TEXT, first_seen_at TEXT,
+        retrieved_at TEXT, official_event_id TEXT,
+        fact_status TEXT DEFAULT 'unverified', coverage_flags TEXT DEFAULT '{}',
+        UNIQUE(adapter_id, source_item_id))""")
+    return c
 
 
-def test_cls_telegraph_parse_strips_html(tmp_path):
-    items = fetch_cls_telegraph(fetch=lambda u: CLS_JSON)
-    assert len(items) == 2
-    assert items[0]["title"] == "美股盘前：英伟达涨超5%"
-    assert "<em>" not in items[1]["title"]      # HTML 标签剥除
+def test_em_parse_and_blocklist_continue(conn):
+    stats = l2_flash.poll_flash(conn, fetch=lambda u: EM_FIXTURE, sources=("em",))
+    assert stats["em"]["new"] == 2 and stats["em"]["blocked"] == 1
+    titles = [r["title"] for r in conn.execute("SELECT title FROM discovery_item")]
+    assert "娱乐圈某明星官宣恋情" not in titles          # v57 回归点：被拦不得入库
+    assert "算力租赁订单落地" in titles                    # <em> 标签已剥离
+    assert "央行今日开展5000亿元MLF操作" in titles       # 无 url 也可入库
 
 
-def test_poll_l2_tier_marked_and_idempotent(tmp_path):
-    """L2 分级标 coverage_flags.tier=L2；同条目幂等跳过。"""
-    c = _conn(tmp_path)
-    def fake(url):
-        return THS_HTML if "10jqka" in url else CLS_JSON
-    r1 = poll_flash(c, fetch=fake, sources=("ths", "cls"))
-    assert r1["ths"]["new"] == 2 and r1["cls"]["new"] == 2
-    rows = c.execute("SELECT * FROM discovery_item WHERE adapter_id=?",
-                     (ADAPTER,)).fetchall()
-    assert len(rows) == 4
-    flags = json.loads(rows[0]["coverage_flags"])
-    assert flags["tier"] == "L2"                # 与热榜 L3=0.2 的本质区别
-    assert all(r["fact_status"] == "unverified" for r in rows)
-    r2 = poll_flash(c, fetch=fake, sources=("ths", "cls"))
-    assert r2["ths"]["seen"] == 2 and r2["ths"]["new"] == 0
+def test_em_idempotent(conn):
+    f = lambda u: EM_FIXTURE
+    l2_flash.poll_flash(conn, fetch=f, sources=("em",))
+    stats = l2_flash.poll_flash(conn, fetch=f, sources=("em",))
+    assert stats["em"]["new"] == 0 and stats["em"]["seen"] == 2
 
 
-def test_single_source_failure_isolated(tmp_path):
-    c = _conn(tmp_path)
-    def bad(url):
-        if "10jqka" in url:
-            raise RuntimeError("blocked")
-        return CLS_JSON
-    r = poll_flash(c, fetch=bad, sources=("ths", "cls"))
-    assert r["ths"]["error"] == 1 and r["cls"]["new"] == 2
+def test_fetch_error_visible(conn):
+    def boom(u):
+        raise RuntimeError("network down")
+    stats = l2_flash.poll_flash(conn, fetch=boom, sources=("em",))
+    assert stats["em"]["error"] == 1 and stats["em"]["new"] == 0

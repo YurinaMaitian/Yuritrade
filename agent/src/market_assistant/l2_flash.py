@@ -24,12 +24,13 @@ import json
 import os
 import re
 import sqlite3
+import time
 import urllib.request
 import uuid
 from typing import Callable, Optional
 
 ADAPTER = "l2_flash"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 _UA = {"User-Agent": "Mozilla/5.0 (market-assistant research; contact user)"}
 
 THS_URL = "http://news.10jqka.com.cn/today_list/index_{page}.shtml"
@@ -77,11 +78,10 @@ def fetch_ths_flash(fetch: Callable[[str], str] = _get,
 
 def fetch_cls_telegraph(fetch: Callable[[str], str] = _get,
                         last_ts: str = "") -> list[dict]:
-    """财联社电报公开接口 → [{id,title,url,ts,source}]。"""
-    try:
-        payload = json.loads(fetch(CLS_URL.format(ts=last_ts)))
-    except Exception:
-        return []
+    """财联社电报公开接口 → [{id,title,url,ts,source}]。
+
+    v57：失败不再静默 return []——源死亡（cls.cn 已迁移 Next.js 下线旧接口）
+    必须可见为 stats error，否则看起来像"源正常只是没新闻"。"""
     out = []
     data = payload.get("data") or {}
     for it in data.get("roll_data") or []:
@@ -97,7 +97,38 @@ def fetch_cls_telegraph(fetch: Callable[[str], str] = _get,
     return out[:40]
 
 
-FETCHERS = {"ths": fetch_ths_flash, "cls": fetch_cls_telegraph}
+EM_URL = ("https://np-weblist.eastmoney.com/comm/web/getFastNewsList"
+          "?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=50"
+          "&req_trace={ts}")
+
+
+def fetch_em_flash(fetch: Optional[Callable[[str], str]] = None,
+                   **_kw) -> list[dict]:
+    """东财全球快讯（7×24，免费无 key，2026-12-07 服务器 curl 实测可用）。
+
+    cls.cn 旧接口全网下线后的替代源（v57）。真实响应 data.fastNewsList[]
+    （注意大写 N）：标题在 summary 字段（可能含 <em> 标签），showTime 毫秒
+    epoch，code 为稳定 id，url 可空。失败抛异常计入 stats error。
+    """
+    fetch = fetch or _get
+    payload = json.loads(fetch(EM_URL.format(ts=int(time.time() * 1000))))
+    out = []
+    for it in (payload.get("data") or {}).get("fastNewsList") or []:
+        raw = str(it.get("title") or it.get("summary") or "")
+        title = re.sub(r"<[^>]+>", "", raw).strip()[:150]
+        if not title:
+            continue
+        out.append({
+            "id": str(it.get("code") or hashlib.sha1(title.encode()).hexdigest()[:16]),
+            "title": title,
+            "url": it.get("url") or "",
+            "ts": str(it.get("showTime") or ""),
+            "source": "东财全球快讯",
+        })
+    return out[:40]
+
+
+FETCHERS = {"ths": fetch_ths_flash, "cls": fetch_cls_telegraph, "em": fetch_em_flash}
 
 
 def poll_flash(conn: sqlite3.Connection,
@@ -110,7 +141,7 @@ def poll_flash(conn: sqlite3.Connection,
     """
     from .db import utcnow
     enabled = sources or tuple(
-        s.strip() for s in os.environ.get("FLASH_SOURCES", "ths,cls").split(",")
+        s.strip() for s in os.environ.get("FLASH_SOURCES", "ths,em").split(",")
         if s.strip())
     stats = {}
     now = utcnow()
@@ -131,6 +162,7 @@ def poll_flash(conn: sqlite3.Connection,
                 continue
             if is_blocked(it["title"]):
                 s["blocked"] = s.get("blocked", 0) + 1
+                continue   # v57 修复：v50 误删 continue，被拦条目不得入库
             sid = f"{name}:{it['id']}"
             raw = json.dumps(it, sort_keys=True, ensure_ascii=False)
             h = hashlib.sha256(raw.encode()).hexdigest()
