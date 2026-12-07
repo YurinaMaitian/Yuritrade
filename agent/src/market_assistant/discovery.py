@@ -88,7 +88,7 @@ def block_keywords() -> tuple[str, ...]:
     raw = os.environ.get("DISCOVERY_BLOCK_KEYWORDS")
     if raw is not None:
         return tuple(k.strip() for k in raw.split(",") if k.strip())
-    return tuple(k for k in DEFAULT_BLOCK_KEYWORDS.split(",") if k.strip())
+    return _load_filters()["block_keywords"]
 
 
 # 财经白名单：默认模式下，标题须命中至少一个财经关键词才入库
@@ -108,11 +108,42 @@ FINANCE_KEYWORDS = (
 )
 
 
+from pathlib import Path as _Path
+
+_DEFAULT_FILTERS_PATH = _Path(__file__).resolve().parents[2] / "config" / "discovery_filters.json"
+_FILTERS_PATH = os.environ.get("DISCOVERY_FILTERS_PATH", str(_DEFAULT_FILTERS_PATH))
+_filters_cache: dict = {"mtime": 0.0, "data": None}
+
+
+def _load_filters() -> dict:
+    """v59：词表外置 config/discovery_filters.json（git 可审计、可回滚）。
+    热路径零磁盘读——内存缓存 + 每次至多一次 stat() 探测 mtime，改文件秒级
+    生效；文件缺失/损坏回退内置默认词表。"""
+    default = {"finance_keywords": tuple(k for k in FINANCE_KEYWORDS.split(",") if k),
+               "block_keywords": tuple(k for k in DEFAULT_BLOCK_KEYWORDS.split(",") if k.strip())}
+    try:
+        mtime = os.path.getmtime(_FILTERS_PATH)
+    except OSError:
+        return default
+    if _filters_cache["data"] is not None and _filters_cache["mtime"] == mtime:
+        return _filters_cache["data"]
+    try:
+        with open(_FILTERS_PATH, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        data = {"finance_keywords": tuple(str(x).strip() for x in raw.get("finance_keywords", []) if str(x).strip()),
+                "block_keywords": tuple(str(x).strip() for x in raw.get("block_keywords", []) if str(x).strip())}
+    except (OSError, ValueError):
+        data = default
+    _filters_cache["mtime"] = mtime
+    _filters_cache["data"] = data
+    return data
+
+
 def finance_keywords() -> tuple[str, ...]:
     raw = os.environ.get("DISCOVERY_FINANCE_KEYWORDS")
     if raw is not None:
         return tuple(k.strip() for k in raw.split(",") if k.strip())
-    return tuple(k for k in FINANCE_KEYWORDS.split(",") if k)
+    return _load_filters()["finance_keywords"]
 
 
 def mode() -> str:

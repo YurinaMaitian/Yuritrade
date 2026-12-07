@@ -54,3 +54,19 @@ def test_fetch_error_visible(conn):
         raise RuntimeError("network down")
     stats = l2_flash.poll_flash(conn, fetch=boom, sources=("em",))
     assert stats["em"]["error"] == 1 and stats["em"]["new"] == 0
+
+def test_em_cross_column_dedupe(conn, monkeypatch):
+    """v59：同一事件在不同栏目 code 不同、标题相同 → 只入一次。"""
+    monkeypatch.setattr(l2_flash, "EM_FAST_COLUMNS", "101,103")
+
+    def stub(url):
+        if "fastColumn=103" in url:
+            return json.dumps({"code": "1", "data": {"fastNewsList": [
+                {"code": "a1", "summary": "电连技术回应量子计算布局", "showTime": 1},
+                {"code": "a2", "summary": "【午盘播报】沪指收涨", "showTime": 2}]}})
+        return json.dumps({"code": "1", "data": {"fastNewsList": [
+            {"code": "b1", "summary": "【午盘播报】沪指收涨", "showTime": 2},
+            {"code": "b2", "summary": "港股恒指午盘涨逾1%", "showTime": 3}]}})
+
+    stats = l2_flash.poll_flash(conn, fetch=stub, sources=("em",))
+    assert stats["em"]["new"] == 3, stats   # 同题两栏目去重后 3 条

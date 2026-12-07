@@ -30,7 +30,7 @@ import uuid
 from typing import Callable, Optional
 
 ADAPTER = "l2_flash"
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 _UA = {"User-Agent": "Mozilla/5.0 (market-assistant research; contact user)"}
 
 THS_URL = "http://news.10jqka.com.cn/today_list/index_{page}.shtml"
@@ -98,34 +98,42 @@ def fetch_cls_telegraph(fetch: Callable[[str], str] = _get,
 
 
 EM_URL = ("https://np-weblist.eastmoney.com/comm/web/getFastNewsList"
-          "?client=web&biz=web_724&fastColumn=102&sortEnd=&pageSize=50"
+          "?client=web&biz=web_724&fastColumn={col}&sortEnd=&pageSize=50"
           "&req_trace={ts}")
+# v59 多栏目（2026-12-07 实测）：101=A股大盘播报 102=港股 103=A股个股电报
+# 104=综合/要闻。四栏目 ≈ 同花顺快讯页 tab 结构；可用 EM_FAST_COLUMNS 覆盖。
+EM_FAST_COLUMNS = os.environ.get("EM_FAST_COLUMNS", "101,102,103,104")
 
 
 def fetch_em_flash(fetch: Optional[Callable[[str], str]] = None,
                    **_kw) -> list[dict]:
-    """东财全球快讯（7×24，免费无 key，2026-12-07 服务器 curl 实测可用）。
+    """东财快讯（7×24，免费无 key，2026-12-07 服务器实测）。
 
-    cls.cn 旧接口全网下线后的替代源（v57）。真实响应 data.fastNewsList[]
-    （注意大写 N）：标题在 summary 字段（可能含 <em> 标签），showTime 毫秒
-    epoch，code 为稳定 id，url 可空。失败抛异常计入 stats error。
+    v59：多栏目轮询 + 跨栏目同题去重（同一事件在不同栏目 code 不同、
+    标题相同，按标题去重只入一次）。响应 data.fastNewsList[]（大写 N）：
+    标题在 summary（可能含 <em> 标签），showTime 毫秒 epoch，code 稳定
+    id，url 可空。失败抛异常计入 stats error。
     """
     fetch = fetch or _get
-    payload = json.loads(fetch(EM_URL.format(ts=int(time.time() * 1000))))
-    out = []
-    for it in (payload.get("data") or {}).get("fastNewsList") or []:
-        raw = str(it.get("title") or it.get("summary") or "")
-        title = re.sub(r"<[^>]+>", "", raw).strip()[:150]
-        if not title:
-            continue
-        out.append({
-            "id": str(it.get("code") or hashlib.sha1(title.encode()).hexdigest()[:16]),
-            "title": title,
-            "url": it.get("url") or "",
-            "ts": str(it.get("showTime") or ""),
-            "source": "东财全球快讯",
-        })
-    return out[:40]
+    out: list[dict] = []
+    seen_titles: set[str] = set()
+    for col in [c.strip() for c in EM_FAST_COLUMNS.split(",") if c.strip()]:
+        payload = json.loads(fetch(EM_URL.format(ts=int(time.time() * 1000),
+                                                 col=col)))
+        for it in (payload.get("data") or {}).get("fastNewsList") or []:
+            raw = str(it.get("title") or it.get("summary") or "")
+            title = re.sub(r"<[^>]+>", "", raw).strip()[:150]
+            if not title or title in seen_titles:
+                continue   # 跨栏目同题去重
+            seen_titles.add(title)
+            out.append({
+                "id": str(it.get("code") or hashlib.sha1(title.encode()).hexdigest()[:16]),
+                "title": title,
+                "url": it.get("url") or "",
+                "ts": str(it.get("showTime") or ""),
+                "source": "东财快讯",
+            })
+    return out[:60]
 
 
 FETCHERS = {"ths": fetch_ths_flash, "cls": fetch_cls_telegraph, "em": fetch_em_flash}
