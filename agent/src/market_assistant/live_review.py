@@ -92,13 +92,13 @@ class LiveReview:
                 continue
             if getattr(result, "ok", False):
                 decided += 1
-                out = result.output or {}
+                out = result.structured or {}
                 if out.get("action") == "VETO":
                     self._veto_symbol(sym, slot, str(out.get("reason", "")))
             else:   # v63：ok=False（API 报错响应）此前静默吞掉——必须留痕
                 audit(self.conn, "trader_review_not_ok", actor="live_review",
                       detail={"symbol": sym, "slot": slot,
-                              "error": str(getattr(result, "error", "") or result.output)[:160]})
+                              "error": str(getattr(result, "error", "") or result.structured)[:160]})
         audit(self.conn, "periodic_review", actor="live_review",
               detail={"slot": slot, "delta": delta, "decided": decided})
         return f"reviewed:{decided}"
@@ -158,6 +158,7 @@ class LiveReview:
         if not (is_intraday or (hh, mm) == (21, 0)) or slot == self._last_brief_slot:
             return None
         self._last_brief_slot = slot
+        audit(self.conn, "brief_attempt", actor="live_review", detail={"slot": slot})
         from .notifications.outbox import enqueue
         items = self.conn.execute(
             "SELECT route_id, title FROM discovery_item"
@@ -181,12 +182,17 @@ class LiveReview:
         if not getattr(result, "ok", False):   # v63：静默洞补审计
             audit(self.conn, "brief_not_ok", actor="live_review",
                   detail={"slot": slot,
-                          "error": str(getattr(result, "error", "") or result.output)[:160]})
+                          "error": str(getattr(result, "error", "") or result.structured)[:160]})
             return None
-        out = result.output or {}
-        body = f"{str(out.get('summary', '')).strip()}\n关注：{str(out.get('watch', '')).strip()}"
-        nid = enqueue(self.conn, channel, f"简报 {slot[11:16]}", body,
-                      dedup_key=f"brief:{slot}", priority="p2")
+        try:
+            out = result.structured or {}
+            body = f"{str(out.get('summary', '')).strip()}\n关注：{str(out.get('watch', '')).strip()}"
+            nid = enqueue(self.conn, channel, f"简报 {slot[11:16]}", body,
+                          dedup_key=f"brief:{slot}", priority="p2")
+        except Exception as exc:
+            audit(self.conn, "brief_error", actor="live_review",
+                  detail={"slot": slot, "error": str(exc)[:160]})
+            return None
         audit(self.conn, "brief_generated", actor="live_review",
               detail={"slot": slot, "notif_id": nid})
         return nid

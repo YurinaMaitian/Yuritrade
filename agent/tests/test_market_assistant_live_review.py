@@ -27,6 +27,14 @@ def _mkconn(tmp_path):
     return c
 
 
+from src.market_assistant.llm.analyzer import LlmResult   # v66.1：用真实返回类型做 stub
+
+
+def _R(**payload):
+    return LlmResult(ok=True, structured=payload, cost_cny=Decimal("0"),
+                     model_env="CHEAP_WORKER_MODEL")
+
+
 class StubAnalyzer:
     def __init__(self, action="APPROVE"):
         self.calls = []
@@ -34,9 +42,8 @@ class StubAnalyzer:
 
     def analyze(self, purpose, prompt, schema):
         self.calls.append(purpose)
-        return SimpleNamespace(ok=True, output={
-            "action": self.action, "reason": "t",
-            "summary": "大盘缩量整理", "watch": "关注量能"})
+        return _R(action=self.action, reason="t",
+                summary="大盘缩量整理", watch="关注量能")
 
 
 class _Order:
