@@ -85,7 +85,7 @@ class LiveReview:
         hh, mm = int(slot[11:13]), int(slot[14:16])
         # v77 夜间降频：交易时段（09:15-15:00）按配置间隔；盘外自动放宽到
         # MA_REVIEW_NIGHT_INTERVAL（默认 30 分钟）——盘后心跳太密观感吵
-        trading = "09:15" <= slot[11:16] <= "15:00"
+        trading = "09:15" <= slot[11:16] <= "15:30"   # v83：含 15:05 EOD 处理窗口
         eff = self.review_interval if trading else max(
             self.review_interval, int(os.environ.get("MA_REVIEW_NIGHT_INTERVAL", "30")))
         if (hh * 60 + mm) % eff != 0 or slot == self._last_review_slot:
@@ -105,7 +105,8 @@ class LiveReview:
             try:
                 result = self.analyzer.analyze(
                     "trader_periodic_review",
-                    self._review_prompt(sym, slot, delta), REVIEW_SCHEMA)
+                    self._append_context(self._review_prompt(sym, slot, delta), slot),
+                    REVIEW_SCHEMA)
             except Exception as exc:   # 预算熔断/网络/超时 → 降级不阻塞主循环
                 audit(self.conn, "trader_review_failed", actor="live_review",
                       detail={"symbol": sym, "slot": slot, "error": str(exc)[:160]})
@@ -149,6 +150,43 @@ class LiveReview:
             "orders": cnt("SELECT COUNT(*) FROM paper_order"),
             "fills": cnt("SELECT COUNT(*) FROM paper_fill"),
         }
+
+    def _append_context(self, prompt: str, slot: str) -> str:
+        """v83 inbox：把"最新简报 + 未消费唤醒卡"注入审议 prompt——
+        消费指针落审计（cards_injected 记 card_ids），重启不丢、同卡不重复喂。"""
+        extra = []
+        try:
+            b = self.conn.execute(
+                "SELECT title, body FROM notification WHERE title LIKE '简报%'"
+                " ORDER BY created_at DESC LIMIT 1").fetchone()
+            if b:
+                extra.append(f"最近简报《{b['title']}》要点：{b['body'][:200]}")
+        except sqlite3.Error:
+            pass
+        try:
+            from . import event_cards as _ec
+            _ec.ensure_table(self.conn)
+            rows = self.conn.execute(
+                "SELECT e.card_id, e.theme, e.what, e.why, e.actionability FROM event_card e"
+                " WHERE e.wake_status != 'archive'"
+                " AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.action='cards_injected'"
+                "   AND a.detail_json LIKE '%' || e.card_id || '%')"
+                " ORDER BY e.created_at DESC LIMIT 3").fetchall()
+            if rows:
+                ids = []
+                lines = []
+                for r in rows:
+                    seg = f"- [{r['actionability']}] {r['theme']}：{str(r['what'])[:80]}"
+                    if r["why"]:
+                        seg += f"（影响：{str(r['why'])[:60]}）"
+                    lines.append(seg)
+                    ids.append(r["card_id"])
+                extra.append("需关注的解读卡（确定性规则已判定，供审议）：\n" + "\n".join(lines))
+                audit(self.conn, "cards_injected", actor="live_review",
+                      detail={"slot": slot, "card_ids": ids})
+        except sqlite3.Error:
+            pass
+        return prompt + ("\n" + "\n".join(extra) if extra else "")
 
     def _review_prompt(self, sym, slot, delta):
         rows = []
@@ -233,6 +271,15 @@ class LiveReview:
                 t += "·持仓相关"
             return f"[{r['route_id']}·{t}]" if t.strip("·") else f"[{r['route_id']}]"
         lines = "\n".join(f"- {_tag(r)} {r['title']}" for r in items) or "- 无"
+        # v83：简报引用最新解读卡（前置 3 张，不重复占条目名额）
+        try:
+            from . import event_cards as _ec
+            _ec.ensure_table(self.conn)
+            for cr in self.conn.execute(
+                    "SELECT theme, what FROM event_card ORDER BY created_at DESC LIMIT 3").fetchall():
+                lines = f"- [已解读·{cr['theme']}] {str(cr['what'])[:100]}\n" + lines
+        except sqlite3.Error:
+            pass
         funnel = self.conn.execute(
             "SELECT stage, SUM(count) s FROM strategy_funnel_daily WHERE day=?"
             " GROUP BY stage", (slot[:10],)).fetchall()
