@@ -63,8 +63,11 @@ def _daily_ctx(conn: sqlite3.Connection, symbol: str, day: str):
 
 def _history_open_volumes(conn: sqlite3.Connection, symbol: str, day: str):
     """过去 HISTORY_DAYS 个交易日的 open_5m 桶总量（scan 需 >=20 日才判定 rvol）。"""
+    # v79.3：并源 akshare_forward——实盘分钟历史含 09:31-09:35 开盘桶，
+    # 开盘策略的 rvol 历史即刻可用（此前只查 akshare_daily 的 15:00 收盘行，开盘桶恒空）
     rows = conn.execute(
-        "SELECT bar_end_ts, volume FROM minute_bar WHERE symbol=? AND source='akshare_daily'"
+        "SELECT bar_end_ts, volume FROM minute_bar WHERE symbol=?"
+        " AND source IN ('akshare_daily','akshare_forward')"
         " AND bar_end_ts < ?||'T00:00' ORDER BY bar_end_ts",
         (symbol, day)).fetchall()
     per_day = {}
