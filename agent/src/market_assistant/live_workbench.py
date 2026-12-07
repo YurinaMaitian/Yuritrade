@@ -263,14 +263,34 @@ def advisor_candidates(conn: sqlite3.Connection, limit: int = 20) -> list:
 # 发现层（快讯/热榜线索）+ 单标的 K线（含买卖点标注数据）
 # ---------------------------------------------------------------------------
 
+def _discovery_visible(title: str, adapter_id: str) -> bool:
+    """查询时按当前词表重过滤（v49）：词表演进后旧条目自动重估，
+    过滤更新前入库的噪声不再显示，审计数据保留在库中。策略与入库侧
+    一致——财经白名单只约束泛热榜（dailyhot），L2 快讯等财经垂直源
+    只过黑名单。"""
+    from .discovery import is_blocked, is_relevant
+    if is_blocked(title):
+        return False
+    if adapter_id.startswith("dailyhot") and not is_relevant(title):
+        return False
+    return True
+
+
 def discovery_list(conn: sqlite3.Connection, limit: int = 30) -> list:
     """发现层线索：L2 快媒体 + 热榜（不含官方文档，那是另一面板）。"""
     rows = conn.execute(
         "SELECT discovery_id, adapter_id, route_id, title, canonical_url,"
         " retrieved_at, coverage_flags FROM discovery_item"
         " WHERE adapter_id IN ('l2_flash','dailyhot','social')"
-        " ORDER BY retrieved_at DESC LIMIT ?", (limit,)).fetchall()
-    return [dict(r) for r in rows]
+        " ORDER BY retrieved_at DESC LIMIT ?", (limit * 10,)).fetchall()
+    out = []
+    for r in rows:
+        if not _discovery_visible(r["title"], r["adapter_id"]):
+            continue
+        out.append(dict(r))
+        if len(out) >= limit:
+            break
+    return out
 
 
 def symbol_chart(conn: sqlite3.Connection, symbol: str,

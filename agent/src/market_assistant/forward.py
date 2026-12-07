@@ -47,6 +47,7 @@ class ForwardRunner:
         self.state = ForwardState()
         self.gate = TimeGate(conn)
 
+        self._day_bars: dict[str, list] = {}   # v53 opening：当日各标的已完成 bar 累积
     # -- 主循环 -------------------------------------------------------------
 
     def step(self, now_iso: str, bars: dict[str, Bar]) -> None:
@@ -58,8 +59,15 @@ class ForwardRunner:
         if day != st.current_day:
             self._eod(st.current_day)
             st.current_day = day
+            self._day_bars = {}
         for sym, b in bars.items():
             self.engine.on_bar(b, day)
+        if self.playbook == "opening" and bars:
+            from . import playbook_opening_runner as _opr
+            for sym, b in bars.items():
+                self._day_bars.setdefault(sym, []).append(b)
+                _opr.run_intraday(self.conn, self.engine, sym, day, now_iso,
+                                  self._day_bars[sym])
         if now_iso[11:16] >= "15:00" and now_iso[:16] != getattr(self, "_last_eod", ""):
             self._eod(day)
             self._last_eod = now_iso[:16]
@@ -101,6 +109,11 @@ class ForwardRunner:
             st.blocked = True
             audit(self.conn, "forward_scorecard_blocked", actor="forward",
                   detail={"day": day, "cause": str(exc)})
+
+        if self.playbook == "opening":
+            from . import playbook_opening_runner as _opr
+            for sym in self._day_bars:
+                _opr.eod(self.conn, self.engine, sym, day)
 
     # -- 数据 ---------------------------------------------------------------
 

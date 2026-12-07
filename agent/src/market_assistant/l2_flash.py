@@ -5,6 +5,8 @@
 - 财联社电报  https://www.cls.cn/nodeapi/telegraphList（公开 JSON）
 
 合规纪律与发现层同一套：结果入 discovery_item（adapter_id='l2_flash'），
+# v49：快讯源是财经垂直媒体，标题极简（如"000921，被责令改正"），
+# 只过发现层黑名单、不受 dailyhot 泛热榜的财经白名单约束；
 仍标 unverified、不增事实来源数（SRC-006）；但来源分级标 L2
 （source_trust=0.6 研究配置）——与热榜（L3=0.2）的本质区别：
 快媒体是可追溯的新闻报道，热榜只是话题热度。
@@ -27,7 +29,7 @@ import uuid
 from typing import Callable, Optional
 
 ADAPTER = "l2_flash"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 _UA = {"User-Agent": "Mozilla/5.0 (market-assistant research; contact user)"}
 
 THS_URL = "http://news.10jqka.com.cn/today_list/index_{page}.shtml"
@@ -127,10 +129,8 @@ def poll_flash(conn: sqlite3.Connection,
         for it in items:
             if not it.get("title"):
                 continue
-            from .discovery import is_relevant
-            if is_blocked(it["title"]) or not is_relevant(it["title"]):
-                s["blocked"] = s.get("blocked", 0) + 1   # v47 双过滤
-                continue
+            if is_blocked(it["title"]):
+                s["blocked"] = s.get("blocked", 0) + 1
             sid = f"{name}:{it['id']}"
             raw = json.dumps(it, sort_keys=True, ensure_ascii=False)
             h = hashlib.sha256(raw.encode()).hexdigest()
