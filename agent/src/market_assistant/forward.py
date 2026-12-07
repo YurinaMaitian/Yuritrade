@@ -62,7 +62,13 @@ class ForwardRunner:
             self._day_bars = {}
         for sym, b in bars.items():
             self.engine.on_bar(b, day)
-        if self.playbook == "opening" and bars:
+        if getattr(self, "_strategy_engines", None):
+            for se in self._strategy_engines.values():
+                for sym, b in bars.items():
+                    se.on_bar(b, day)
+        # v61.1：opening 改为默认常开（v53 挂 --playbook opening 与 big_yang 互斥是
+        # 设计错误；评估成本可忽略——每标每日 09:45 后仅一次，且不干扰 playbook 语义）
+        if self.playbook in ("", "opening") and bars:
             from . import playbook_opening_runner as _opr
             for sym, b in bars.items():
                 self._day_bars.setdefault(sym, []).append(b)
@@ -71,6 +77,25 @@ class ForwardRunner:
         if now_iso[11:16] >= "15:00" and now_iso[:16] != getattr(self, "_last_eod", ""):
             self._eod(day)
             self._last_eod = now_iso[:16]
+
+    def _strategy_inputs(self, sym: str, day: str):
+        """v61 胶水层输入适配：原始日线行 + 当日聚合行（run_daily_strategies
+        的 pb_daily/pb_agg 契约，同构 playbook_runner._playbook_day）。"""
+        rows = self.conn.execute(
+            "SELECT substr(bar_end_ts,1,10), open, high, low, close, volume"
+            " FROM minute_bar WHERE symbol=? AND source='akshare_daily'"
+            " AND substr(bar_end_ts,1,10) <= ? ORDER BY bar_end_ts",
+            (sym, day)).fetchall()
+        if not rows:
+            return None, None
+        today = [r for r in rows if r[0] == day]
+        if today:
+            agg = (day, today[0][1], max(r[2] for r in today),
+                   min(r[3] for r in today), today[-1][4],
+                   sum(r[5] for r in today))
+        else:
+            agg = None
+        return rows, agg
 
     def _eod(self, day: str) -> None:
         st = self.state
@@ -101,6 +126,27 @@ class ForwardRunner:
                 out = run_day(self.conn, self.engine, sym, hist, day, next_open)
                 st.playbook_signals += out.get("signals", 0)
                 record_fill_or_nofill(self.conn, day, sym, self.engine)
+        # v61 策略族接线（§8.4 独立账户分账；与 playbook 无关、常驻 EOD）：
+        # 趋势突破 + 回撤企稳批处理 + 收盘版支撑失效退出（§8.6.5 close_break）。
+        # next_open 传 Decimal("1") 占位——zone_limit_price 会把 ref 钳进区间，
+        # 效果 = 限价挂在区间下沿；None（无下一交易日）则只出信号不下单。
+        from .strategy_runner import ensure_strategy_engines, run_daily_strategies
+        from .strategy_exit_monitor import eod_close_break_check
+        s_engines = ensure_strategy_engines(self.conn)
+        self._strategy_engines = s_engines
+        pb_daily: dict = {}
+        pb_agg: dict = {}
+        for sym in prices:
+            rows, agg = self._strategy_inputs(sym, day)
+            if rows:
+                pb_daily[sym] = rows
+                if agg:
+                    pb_agg[sym] = agg
+        has_next = self.gate.next_session(day) is not None
+        run_daily_strategies(self.conn, s_engines, pb_daily, pb_agg, day,
+                             Decimal("1") if has_next else None, "live")
+        eod_close_break_check(self.conn, s_engines, pb_daily, day,
+                              Decimal("1") if has_next else None)
         from .scorecard import compute_scorecard, assert_gate, ScorecardError
         sc = compute_scorecard(self.conn, "forward")
         try:

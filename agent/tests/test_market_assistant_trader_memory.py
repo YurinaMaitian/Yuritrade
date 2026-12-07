@@ -40,7 +40,7 @@ def test_type_specific_write_gates(tmp_path):
 def test_user_profile_requires_approval(tmp_path):
     """MEM-004：画像必须人工确认后才可检索到。"""
     c = _conn(tmp_path)
-    mid = write_memory(c, "user_profile", "偏好尾盘操作", source_ids=["c1"])
+    mid = write_memory(c, "user_profile", "偏好尾盘操作", source_ids=["c1"], known_from="2026-12-01")
     r0 = retrieve(c, "2026-12-06", "run-x", types=("user_profile",))
     assert [m["memory_id"] for m in r0.memories] == []    # pending 不可见
     approve_memory(c, mid, actor="user")
@@ -66,7 +66,7 @@ def test_as_of_blocks_future_memories(tmp_path):
 def test_semantic_global_episodic_run_scoped(tmp_path):
     """semantic/user_profile 跨 run；episodic 严格 run 隔离。"""
     c = _conn(tmp_path)
-    write_memory(c, "semantic", "全市场规则", source_ids=["s"])
+    write_memory(c, "semantic", "全市场规则", source_ids=["s"], known_from="2026-12-01")
     write_memory(c, "episodic", "runA 的翻转记录", run_id="runA",
                  known_from="2026-12-01")
     rA = retrieve(c, "2026-12-06", "runA")
