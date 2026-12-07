@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from src.market_assistant import MODULE_VERSION
 from src.market_assistant import config as ma_config
 from src.market_assistant import db as ma_db
+from src.market_assistant import funnel_diagnose as ma_funnel
 from src.market_assistant import safety as ma_safety
 
 _ROUTES_TAG = "market-assistant"
@@ -597,7 +598,7 @@ def register_assistant_routes(
                 "discovery": lw.discovery_list(conn),
                 "thoughts": lw.trader_thoughts(conn),
                 "activity": lw.trader_activity(conn),
-                "pipeline": __import__("agent.src.market_assistant.funnel_diagnose", fromlist=["summary"]).summary(conn),
+                "pipeline": ma_funnel.summary(conn),
                 "candidates": lw.advisor_candidates(conn),
                 "real_trading": "disabled",
             }
