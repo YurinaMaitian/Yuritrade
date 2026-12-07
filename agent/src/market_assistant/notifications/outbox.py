@@ -29,9 +29,12 @@ def push_enabled(priority: str) -> bool:
 
 def enqueue(conn: sqlite3.Connection, channel: str, title: str, body: str,
             dedup_key: str, priority: str = "p2") -> Optional[str]:
-    """入队；dedup_key 冲突或被推送开关过滤时返回 None（不重复推送）。"""
-    if not push_enabled(priority):
-        return None
+    """入队；dedup_key 冲突时返回 None（不重复推送）。
+
+    v67：推送总闸（push_enabled/MA_PUSH_MODE）不再拦截入库——notification 是
+    面板与工作台的数据源，可见性必须与投递策略解耦；p2/p3 投递取舍归派发侧
+    （拦入库曾致 2026-12-07 简报生成但面板空白实案）。当前仅简报走 p2。
+    """
     try:
         notif_id = str(uuid.uuid4())
         conn.execute(
