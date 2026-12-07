@@ -15,6 +15,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from ..broker.engine import BrokerEngine, PaperAccount
+from ..live_review import LiveReview
 from ..config import load_config
 from ..db import open_db, utcnow
 from ..forward import ForwardRunner, real_bar_source
@@ -67,6 +68,7 @@ def main() -> None:
     print(f"R3 前向启动：{symbols}，间隔 {args.interval}s；模拟交易，真实自动交易禁用")
 
     try:
+        review = LiveReview(conn, analyzer, engine) if analyzer is not None else None
         while fr.state.running:
             now = utcnow()
             day = now[:10]
@@ -78,6 +80,12 @@ def main() -> None:
             if bars:
                 fr.note_prices(bars)
                 fr.step(now, bars)
+            if review is not None:
+                try:
+                    review.maybe_review(now)
+                    review.maybe_brief(now)
+                except Exception as exc:
+                    print(f"[forward-live] live_review error: {exc}", file=sys.stderr)
             if fr.state.blocked:
                 print("!! 状态阻断（对账/成绩单），暂停推进；检查审计后重启")
                 break
