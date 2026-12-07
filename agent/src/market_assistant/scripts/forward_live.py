@@ -48,7 +48,7 @@ def main() -> None:
         from ..llm.client import openai_compatible_client
         analyzer = Analyzer(conn, call_llm=openai_compatible_client(),
                             daily_budget_cny=Decimal(str(cfg.llm.daily_budget_cny)),
-                            model_env=cfg.llm.cheap_model_env,
+                            model_env=("CHEAP_MODEL" if os.environ.get("CHEAP_MODEL") else "CHEAP_WORKER_MODEL"),   # v63.1：优先 legacy CHEAP_MODEL，缺省用规格 model_roles 的 CHEAP_WORKER_MODEL（此前解析出 None → ok=False 静默）
                             max_output_tokens=int(os.environ.get("MA_LLM_MAX_OUTPUT_TOKENS", cfg.llm.cheap_max_output_tokens)))   # v62：env 覆盖，防长输出截断
         print(f"LLM 分析：{cfg.replay.llm_mode}，日预算 ¥{cfg.llm.daily_budget_cny}")
 
