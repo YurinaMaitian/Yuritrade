@@ -62,6 +62,11 @@ class ForwardRunner:
             self._day_bars = {}
         for sym, b in bars.items():
             self.engine.on_bar(b, day)
+        if bars:
+            # v72 生产级修复：note_prices 此前只在定义里、从无调用点——
+            # prices 缓存恒空 → _eod 的 big_yang 与 v61 策略族 for sym in prices
+            # 全空转（63 天日线在库无人消费、自 v36 起零成交的根因）。
+            self.note_prices(bars)
         if getattr(self, "_strategy_engines", None):
             for se in self._strategy_engines.values():
                 for sym, b in bars.items():
