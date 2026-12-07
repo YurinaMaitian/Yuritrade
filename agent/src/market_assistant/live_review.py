@@ -30,8 +30,23 @@ REVIEW_SCHEMA = {
 
 BRIEF_SCHEMA = {
     "type": "object",
-    "properties": {"summary": {"type": "string"}, "watch": {"type": "string"}},
-    "required": ["summary"],
+    "properties": {
+        "overall": {"type": "string"},
+        "themes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "theme": {"type": "string"},
+                    "what": {"type": "string"},
+                    "why": {"type": "string"},
+                    "watch": {"type": "string"},
+                },
+                "required": ["theme", "what"],
+            },
+        },
+    },
+    "required": ["overall", "themes"],
 }
 
 
@@ -163,16 +178,27 @@ class LiveReview:
         items = self.conn.execute(
             "SELECT route_id, title FROM discovery_item"
             " WHERE adapter_id IN ('l2_flash','dailyhot')"
-            " ORDER BY retrieved_at DESC LIMIT 12").fetchall()
-        lines = "\n".join(f"- [{r['route_id']}] {r['title'][:60]}" for r in items) or "- 无"
+            " ORDER BY retrieved_at DESC LIMIT 15").fetchall()
+        # v69：原文全量进 prompt（此前截 60 字只剩标题，政治局会议这类'只有名字没有内容'）
+        lines = "\n".join(f"- [{r['route_id']}] {r['title']}" for r in items) or "- 无"
         funnel = self.conn.execute(
             "SELECT stage, SUM(count) s FROM strategy_funnel_daily WHERE day=?"
             " GROUP BY stage", (slot[:10],)).fetchall()
         ftxt = " ".join(f"{r['stage']}={r['s']}" for r in funnel) or "无"
-        prompt = ("你是盘中简报员。把以下材料写成 150 字内简报（发生了什么+关注什么），"
-                  "另给一句 watch：\n发现层（近 30 分钟）：\n" + lines +
-                  f"\n当日策略漏斗：{ftxt}\n"
-                  "输出 JSON：{\"summary\":\"...\",\"watch\":\"...\"}")
+        prompt = (
+            "你是资深市场解读员。基于以下快讯原文（时间倒序），输出结构化解读：\n"
+            "1) 按主题归并（政策与宏观/板块异动/个股事件/海外与商品/其他），每个主题给：\n"
+            "   - what：发生了什么——必须带具体主体与数字；严禁空泛表述"
+            "（如'政治局会议召开'不合格，须写清核心表述：加力稳就业稳企业稳市场稳预期、"
+            "房地产发展新模式基础制度平稳落地等实际要点）；\n"
+            "   - why：为什么重要（影响链条：谁受益/谁承压，与当前市场的关系）；\n"
+            "   - watch：接下来盯什么。\n"
+            "2) 无实质内容的娱乐/社会条目直接忽略；主题数 ≤8。\n"
+            "快讯原文：\n" + lines +
+            f"\n当日策略漏斗：{ftxt}\n"
+            "输出 JSON：{\"overall\":\"一句话总览\",\"themes\":["
+            "{\"theme\":\"...\",\"what\":\"...\",\"why\":\"...\","
+            "\"watch\":\"...\"}]}")
         try:
             result = self.analyzer.analyze("brief_digest", prompt, BRIEF_SCHEMA)
         except Exception as exc:
@@ -186,7 +212,18 @@ class LiveReview:
             return None
         try:
             out = result.structured or {}
-            body = f"{str(out.get('summary', '')).strip()}\n关注：{str(out.get('watch', '')).strip()}"
+            themes = out.get("themes") or []
+            lines_out = [f"总览：{str(out.get('overall', '')).strip()}"]
+            for th in themes[:8]:
+                if not isinstance(th, dict):
+                    continue
+                seg = f"\n■ {str(th.get('theme', '')).strip()}：{str(th.get('what', '')).strip()}"
+                if th.get("why"):
+                    seg += f"（影响：{str(th['why']).strip()}）"
+                if th.get("watch"):
+                    seg += f" 盯：{str(th['watch']).strip()}"
+                lines_out.append(seg)
+            body = "\n".join(lines_out)
             nid = enqueue(self.conn, channel, f"简报 {slot[11:16]}", body,
                           dedup_key=f"brief:{slot}", priority="p2")
         except Exception as exc:

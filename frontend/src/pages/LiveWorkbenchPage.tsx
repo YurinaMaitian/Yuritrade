@@ -51,9 +51,9 @@ function Pie({ items, size = 150 }: { items: { label: string; value: number }[];
           })}
         </g>
         <text x={R} y={R - 2} textAnchor="middle" className="text-sm font-bold" fill="#3d2f1f">{(total).toFixed(0)}</text>
-        <text x={R} y={R + 12} textAnchor="middle" className="text-[8px]" fill="#a2937c">总成本</text>
+        <text x={R} y={R + 12} textAnchor="middle" className="text-xs" fill="#a2937c">总成本</text>
       </svg>
-      <ul className="text-[11px] space-y-0.5">
+      <ul className="text-[13px] space-y-0.5">
         {items.map((it, i) => (
           <li key={i} className="flex items-center gap-1">
             <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: colors[i % colors.length] }} />
@@ -107,7 +107,7 @@ function CandleChart({ bars, marks }: { bars: any[]; marks: any[] }) {
         <text x={pad} y="12" fontSize="9" fill="#a2937c">{max.toFixed(2)}</text>
         <text x={pad} y={H - 2} fontSize="9" fill="#a2937c">{min.toFixed(2)}</text>
       </svg>
-      <div className="text-[10px] text-[#a2937c] mt-1">
+      <div className="text-xs text-[#a2937c] mt-1">
         最近 {show.length} 根 bar · B=买入成交 S=卖出成交（悬停标记看价格）
         {marks.length > 0 && <span className="ml-2">该标的历史成交 {marks.length} 笔</span>}
       </div>
@@ -180,7 +180,7 @@ export default function LiveWorkbenchPage() {
 
   const card = "rounded-xl bg-[#faf6ef] p-4 dark:bg-[#2a251e] min-w-0";
   const big = "text-2xl font-bold tabular-nums leading-tight";
-  const label = "text-[11px] text-[#a2937c] mb-1";
+  const label = "text-[13px] text-[#a2937c] mb-1";
   const listBox = "mt-2 space-y-1 max-h-44 overflow-y-auto pr-1 text-[12px]";
   const tabCls = (t: Tab) =>
     `px-4 py-1.5 rounded-lg text-[13px] ${tab === t ? "bg-[#3d2f1f] text-[#faf6ef] font-bold" : "bg-[#f5ecd9] text-[#6b5844] hover:bg-[#e8dcc8]"}`;
@@ -207,8 +207,8 @@ export default function LiveWorkbenchPage() {
     <div className="p-5 space-y-4 w-full" style={{ maxWidth: "1500px" }}>
       <div className="flex items-center gap-2 flex-wrap">
         <h1 className="text-xl font-bold tracking-tight">实时工作台</h1>
-        <span className="rounded bg-[#fde8e8] px-1.5 py-0.5 text-[10px] text-[#b0452e]">真实自动交易已禁用</span>
-        {msg && <span className="text-[11px] text-[#2e7d4f]">{msg}</span>}
+        <span className="rounded bg-[#fde8e8] px-1.5 py-0.5 text-xs text-[#b0452e]">真实自动交易已禁用</span>
+        {msg && <span className="text-[13px] text-[#2e7d4f]">{msg}</span>}
         <div className="flex-1" />
         <div className="flex gap-1.5">
           {(["overview", "portfolio", "picks"] as Tab[]).map((t) => (
@@ -218,7 +218,7 @@ export default function LiveWorkbenchPage() {
           ))}
         </div>
         <button onClick={() => setShowReset(true)}
-          className="rounded border border-[#e8dcc8] px-2 py-1 text-[11px] text-[#b0452e] hover:bg-[#fde8e8]">
+          className="rounded border border-[#e8dcc8] px-2 py-1 text-[13px] text-[#b0452e] hover:bg-[#fde8e8]">
           重置模拟仓…
         </button>
       </div>
@@ -237,7 +237,7 @@ export default function LiveWorkbenchPage() {
               <div key={t} className={card}>
                 <div className={label}>{t}</div>
                 <div className={big}>{v}</div>
-                <div className="text-[10px] text-[#a2937c] mt-0.5">{s}</div>
+                <div className="text-xs text-[#a2937c] mt-0.5">{s}</div>
               </div>
             ))}
           </div>
@@ -251,9 +251,9 @@ export default function LiveWorkbenchPage() {
                 {board.theses?.map((t: any) => (
                   <div key={t.thesis_id} className="rounded-lg bg-[#fffdf5] border border-[#e8dcc8] p-2.5 text-[12px]">
                     <div className="flex justify-between"><strong>{t.symbol}</strong>
-                      <span className="text-[#a2937c] text-[10px]">{t.playbook_id}</span></div>
+                      <span className="text-[#a2937c] text-xs">{t.playbook_id}</span></div>
                     <div className="mt-0.5">{t.thesis_statement}</div>
-                    <div className="text-[#b0452e] mt-1 text-[11px]">
+                    <div className="text-[#b0452e] mt-1 text-[13px]">
                       失效 {JSON.parse(t.invalidation_json || "[]")[0]?.below ?? "—"} · 至 {String(t.valid_until || "").slice(5, 16)}
                     </div>
                   </div>
@@ -298,7 +298,7 @@ export default function LiveWorkbenchPage() {
                   </div>
                 ))}
               </div>
-              <div className="text-[10px] text-[#a2937c] mt-2">灰色=已读；点击在新标签打开原文</div>
+              <div className="text-xs text-[#a2937c] mt-2">灰色=已读；点击在新标签打开原文</div>
             </div>
 
             <div className={card}>
@@ -307,7 +307,7 @@ export default function LiveWorkbenchPage() {
                 {data.discovery?.length === 0 && <div className="text-[#a2937c]">暂无线索（worker 每 ~5 分钟轮询）</div>}
                 {data.discovery?.map((d: any) => (
                   <div key={d.discovery_id} className="min-w-0">
-                    <span className="text-[#a2937c] text-[10px]">
+                    <span className="text-[#a2937c] text-xs">
                       {d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}
                     </span>{" "}
                     {d.canonical_url ? (
@@ -331,11 +331,11 @@ export default function LiveWorkbenchPage() {
                   <div className="space-y-1 mb-2">
                     {data.briefings.slice(0, 6).map((b: any) => (
                       <div key={b.notif_id} className="min-w-0">
-                        <div className="text-[10px] text-[#a2937c]">
+                        <div className="text-xs text-[#a2937c]">
                           {String(b.created_at || "").slice(11, 16)} · 简报 · {b.status}
                         </div>
                         <div className="truncate">{b.title}</div>
-                        <div className="text-[11px] text-[#8a6a1f] whitespace-pre-wrap">{b.body}</div>
+                        <div className="text-[13px] text-[#8a6a1f] whitespace-pre-wrap">{b.body}</div>
                       </div>
                     ))}
                   </div>
@@ -345,12 +345,12 @@ export default function LiveWorkbenchPage() {
                   <div key={r.review_id} className="flex justify-between items-center gap-2">
                     <span className="truncate">{r.plan_date} 复盘</span>
                     <a href={`/api/assistant/live/review-export?plan_date=${r.plan_date}`} download
-                      className="shrink-0 rounded border border-[#e8dcc8] px-1.5 text-[11px] hover:bg-[#f5ecd9]">下载</a>
+                      className="shrink-0 rounded border border-[#e8dcc8] px-1.5 text-[13px] hover:bg-[#f5ecd9]">下载</a>
                   </div>
                 ))}
               </div>
               {board.premarket?.[0] && (
-                <div className="text-[10px] text-[#a2937c] pt-2 mt-2 border-t border-[#e8dcc8]">
+                <div className="text-xs text-[#a2937c] pt-2 mt-2 border-t border-[#e8dcc8]">
                   盘前 {board.premarket[0].plan_date}: {board.premarket[0].plan_note || "—"}
                 </div>
               )}
@@ -379,11 +379,11 @@ export default function LiveWorkbenchPage() {
             <div className={card}>
               <strong className="text-[13px]">Trader 活动流水</strong>
               <details open className="mt-2">
-                <summary className="text-[11px] text-[#a2937c] cursor-pointer">唤醒 {data.activity?.wakes?.length ?? 0} 次（最近）</summary>
+                <summary className="text-[13px] text-[#a2937c] cursor-pointer">唤醒 {data.activity?.wakes?.length ?? 0} 次（最近）</summary>
                 <div className="mt-1 space-y-1 max-h-32 overflow-y-auto pr-1 text-[12px]">
                   {(data.activity?.wakes || []).map((w: any, i: number) => (
                     <div key={i} className="min-w-0">
-                      <span className="text-[#a2937c] text-[10px]">{String(w.bar_ts || w.created_at || "").slice(5, 16)}</span>{" "}
+                      <span className="text-[#a2937c] text-xs">{String(w.bar_ts || w.created_at || "").slice(5, 16)}</span>{" "}
                       <span className="font-medium">{w.symbol}</span>{" "}
                       <span className="text-[#8a6a1f]">{w.wake_reason}</span>
                     </div>
@@ -392,11 +392,11 @@ export default function LiveWorkbenchPage() {
                 </div>
               </details>
               <details className="mt-2">
-                <summary className="text-[11px] text-[#a2937c] cursor-pointer">行动/审议 {data.activity?.decisions?.length ?? 0} 次</summary>
+                <summary className="text-[13px] text-[#a2937c] cursor-pointer">行动/审议 {data.activity?.decisions?.length ?? 0} 次</summary>
                 <div className="mt-1 space-y-1 max-h-32 overflow-y-auto pr-1 text-[12px]">
                   {(data.activity?.decisions || []).map((d: any, i: number) => (
                     <div key={i} className="min-w-0">
-                      <span className="text-[#a2937c] text-[10px]">{String(d.as_of || "").slice(5, 16)}</span>{" "}
+                      <span className="text-[#a2937c] text-xs">{String(d.as_of || "").slice(5, 16)}</span>{" "}
                       <span className="font-medium">{d.symbol ?? "?"}</span>{" "}
                       <span className={d.status === "SUPERSEDED" ? "text-[#a2937c]" : "text-[#2e7d4f]"}>{d.status}</span>
                     </div>
@@ -405,12 +405,12 @@ export default function LiveWorkbenchPage() {
                 </div>
               </details>
               <details className="mt-2">
-                <summary className="text-[11px] text-[#a2937c] cursor-pointer">心里话（否决/翻转眼理由）</summary>
+                <summary className="text-[13px] text-[#a2937c] cursor-pointer">心里话（否决/翻转眼理由）</summary>
                 <div className="mt-1 space-y-1 max-h-28 overflow-y-auto pr-1 text-[12px]">
                   {data.thoughts?.length === 0 && <div className="text-[#a2937c]">暂无</div>}
                   {data.thoughts?.map((t: any, i: number) => (
                     <div key={i}>
-                      <span className="text-[#a2937c] text-[10px]">{String(t.at || "").slice(5, 16)}</span>{" "}
+                      <span className="text-[#a2937c] text-xs">{String(t.at || "").slice(5, 16)}</span>{" "}
                       <span className="text-[#b0452e]">{t.symbol ?? ""}</span> {t.reason ?? t.detail ?? JSON.stringify(t).slice(0, 80)}
                     </div>
                   ))}
@@ -433,14 +433,14 @@ export default function LiveWorkbenchPage() {
                 </button>
               ))}
             </div>
-            {isReal && <span className="text-[11px] text-[#8a6a1f]">真实账户数据来自你的成交上报（QQ/网页），上报入口明天接通</span>}
+            {isReal && <span className="text-[13px] text-[#8a6a1f]">真实账户数据来自你的成交上报（QQ/网页），上报入口明天接通</span>}
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
             <div className={`${card} xl:col-span-2`}>
               <div className="flex items-baseline justify-between">
                 <strong>{isReal ? "我的收益" : "模拟盘盈亏"}
-                  <span className="text-[10px] font-normal text-[#a2937c] ml-1">本金 ¥{fmt(initCash)}</span></strong>
+                  <span className="text-xs font-normal text-[#a2937c] ml-1">本金 ¥{fmt(initCash)}</span></strong>
                 <span className={pnl === null ? "text-[#a2937c] text-xl font-bold" : pnl >= 0 ? "text-[#2e7d4f] text-xl font-bold" : "text-[#b0452e] text-xl font-bold"}>
                   {pnl === null ? "—" : `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%`}
                 </span>
@@ -454,7 +454,7 @@ export default function LiveWorkbenchPage() {
                   ? <div className="text-[12px] text-[#a2937c] py-6 text-center">空仓{cashNote(paper)}</div>
                   : <Pie items={pieItems} />}
               </div>
-              <div className="text-[10px] text-[#a2937c] mt-2">现金 ¥{fmt(paper.cash)}</div>
+              <div className="text-xs text-[#a2937c] mt-2">现金 ¥{fmt(paper.cash)}</div>
             </div>
           </div>
 
@@ -471,7 +471,7 @@ export default function LiveWorkbenchPage() {
                       <tr key={i} className="border-t border-[#e8dcc8]">
                         <td className="py-1">{p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.cost_price}</td><td>{p.acquired_date}</td>
                         <td><button onClick={() => setChartSym(p.symbol)}
-                          className={`rounded px-2 py-0.5 text-[11px] ${chartSym === p.symbol ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>看图</button></td>
+                          className={`rounded px-2 py-0.5 text-[13px] ${chartSym === p.symbol ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>看图</button></td>
                       </tr>))}
                     </tbody>
                   </table>
@@ -510,7 +510,7 @@ export default function LiveWorkbenchPage() {
         <div className={card}>
           <div className="flex items-baseline justify-between">
             <strong>它看好的（每晚 nightly 自动筛选 + composer 分档）</strong>
-            <span className="text-[11px] text-[#a2937c]">等级 A=两中枢趋势背驰 / B=单中枢或盘背 / C=未完成结构</span>
+            <span className="text-[13px] text-[#a2937c]">等级 A=两中枢趋势背驰 / B=单中枢或盘背 / C=未完成结构</span>
           </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-[12px] min-w-[640px]">
@@ -595,7 +595,7 @@ function ChatPanel() {
     <div className="rounded-xl bg-[#faf6ef] p-4 dark:bg-[#2a251e]">
       <div className="flex items-baseline justify-between">
         <strong className="text-[13px]">盘中 / 盘后交流</strong>
-        <span className="text-[10px] text-[#a2937c]">
+        <span className="text-xs text-[#a2937c]">
           回答基于当时可见上下文（持仓/决策/简报），不预测、不出买卖指令
         </span>
       </div>
