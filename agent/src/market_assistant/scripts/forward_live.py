@@ -89,7 +89,8 @@ def main() -> None:
                 try:
                     _rv = review.maybe_review(now)
                     if _rv != "skip":
-                        review.maybe_cards(now)   # v72-MVP：解读卡跟随审议槽
+                        review.maybe_cards(now)       # v72-MVP：解读卡跟随审议槽
+                        review.maybe_review_package(now)   # v80：15:05 复盘包
                     review.maybe_brief(now)
                 except Exception as exc:
                     print(f"[forward-live] live_review error: {exc}", file=sys.stderr)

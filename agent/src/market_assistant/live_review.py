@@ -167,6 +167,16 @@ class LiveReview:
                 "\n仅输出 JSON：{\"action\":\"APPROVE\"或\"VETO\",\"reason\":\"一句话\"}。"
                 "证据不足或常规波动 → APPROVE；出现证伪持仓逻辑的信号 → VETO。")
 
+    def maybe_review_package(self, now_iso: str) -> Optional[str]:
+        """v80：每日复盘包——15:05 槽（收盘数据全落库后）生成一次/日。"""
+        slot = self._cst(now_iso)
+        day = slot[:10]
+        if slot[11:16] != "15:05" or getattr(self, "_last_pkg_day", None) == day:
+            return None
+        self._last_pkg_day = day
+        from . import reviews_daily
+        return reviews_daily.build_review_package(self.conn, self.analyzer, day=day)
+
     def maybe_cards(self, now_iso: str) -> dict:
         """v72-MVP：解读卡清扫——跟随审议槽触发（盘后政策消息同样产卡），
         每槽预算 MA_CARD_BUDGET_PER_SLOT（默认 3）条；唤醒判定全确定性。"""
