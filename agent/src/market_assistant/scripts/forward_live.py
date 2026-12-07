@@ -45,7 +45,7 @@ def main() -> None:
         analyzer = Analyzer(conn, call_llm=openai_compatible_client(),
                             daily_budget_cny=Decimal(str(cfg.llm.daily_budget_cny)),
                             model_env=cfg.llm.cheap_model_env,
-                            max_output_tokens=int(cfg.llm.cheap_max_output_tokens))
+                            max_output_tokens=int(os.environ.get("MA_LLM_MAX_OUTPUT_TOKENS", cfg.llm.cheap_max_output_tokens)))   # v62：env 覆盖，防长输出截断
         print(f"LLM 分析：{cfg.replay.llm_mode}，日预算 ¥{cfg.llm.daily_budget_cny}")
 
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
