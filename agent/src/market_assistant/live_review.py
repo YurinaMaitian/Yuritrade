@@ -177,13 +177,26 @@ class LiveReview:
         from .notifications.outbox import enqueue
         from . import triage as _triage
         _triage.ensure_columns(self.conn)
-        items = self.conn.execute(
-            "SELECT route_id, title FROM discovery_item"
-            " WHERE adapter_id IN ('l2_flash','dailyhot')"
-            " AND (filter_flags IS NULL OR filter_flags NOT LIKE '%\"blocked\":1%')"
-            " ORDER BY retrieved_at DESC LIMIT 15").fetchall()
-        # v69：原文全量进 prompt（此前截 60 字只剩标题，政治局会议这类'只有名字没有内容'）
-        lines = "\n".join(f"- [{r['route_id']}] {r['title']}" for r in items) or "- 无"
+        base = ("SELECT route_id, title, json_extract(triage,'$.importance') AS imp,"
+                " json_extract(triage,'$.relevance') AS rel FROM discovery_item"
+                " WHERE adapter_id IN ('l2_flash','dailyhot')"
+                " AND (filter_flags IS NULL OR filter_flags NOT LIKE '%\"blocked\":1%') ")
+        # v76（v71 最薄切片）：importance 优先排序（critical>high>medium>low），组内时间倒序；
+        # JSON1 不可用时优雅回退纯时间序
+        order = ("ORDER BY CASE json_extract(triage,'$.importance')"
+                 " WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,"
+                 " retrieved_at DESC LIMIT 15")
+        try:
+            items = self.conn.execute(base + order).fetchall()
+        except sqlite3.OperationalError:
+            items = self.conn.execute(base + "ORDER BY retrieved_at DESC LIMIT 15").fetchall()
+        # v69：原文全量进 prompt（此前截 60 字只剩标题骨架）；importance/relevance 标注随行
+        def _tag(r):
+            t = f"{r['imp'] or ''}"
+            if r["rel"]:
+                t += "·持仓相关"
+            return f"[{r['route_id']}·{t}]" if t.strip("·") else f"[{r['route_id']}]"
+        lines = "\n".join(f"- {_tag(r)} {r['title']}" for r in items) or "- 无"
         funnel = self.conn.execute(
             "SELECT stage, SUM(count) s FROM strategy_funnel_daily WHERE day=?"
             " GROUP BY stage", (slot[:10],)).fetchall()

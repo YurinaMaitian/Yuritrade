@@ -43,7 +43,7 @@ def summary(conn: sqlite3.Connection, day: Optional[str] = None) -> dict:
         "deep_read":      0,      # v72 解读卡
         "event_card":     0,      # v72 解读卡
         # —— 候选与行情池 ——
-        "universe":       None,   # 宇宙播种后实数
+        "universe":       _cnt(conn, "SELECT COUNT(*) FROM instrument WHERE list_status='L'"),
         "candidate":      _cnt(conn, "SELECT COUNT(*) FROM candidate_list WHERE created_at LIKE ?", (like,))
                           or _cnt(conn, "SELECT COUNT(*) FROM candidate_item WHERE created_at LIKE ?", (like,)),
         "active_quote_pool": None,  # forward --symbols 运行时态，未入表
