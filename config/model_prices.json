@@ -1,0 +1,6 @@
+{
+ "teleai/xing4.1-preview:free": {
+  "flat": 0
+ },
+ "_说明": "flat=元/次；或 in/out=元/百万token；未列出的模型走 MA_LLM_FALLBACK_COST（默认0.01）"
+}

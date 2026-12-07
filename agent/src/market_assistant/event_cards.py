@@ -34,6 +34,16 @@ CARD_SCHEMA = {
 }
 
 
+def _to_utc(now_iso: str) -> str:
+    """v82：LiveReview 传本地无时区串——存库前统一转 UTC（显示层 _cst 只转一次，
+    根治 21:30 被显示成次日 05:30 的双转换）。"""
+    from datetime import datetime, timezone, timedelta
+    dt = datetime.fromisoformat(str(now_iso).replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone(timedelta(hours=8)))
+    return dt.astimezone(timezone.utc).isoformat()
+
+
 def ensure_table(conn: sqlite3.Connection) -> None:
     conn.execute("""CREATE TABLE IF NOT EXISTS event_card(
         card_id TEXT PRIMARY KEY,
@@ -113,7 +123,7 @@ def interpret(conn: sqlite3.Connection, analyzer, item, now_iso: str) -> Optiona
          json.dumps(out.get("affected_symbols") or [], ensure_ascii=False),
          tri.get("importance"), tri.get("actionability"), wake,
          getattr(result, "model_env", None),
-         str(getattr(result, "cost_cny", "") or ""), now_iso))
+         str(getattr(result, "cost_cny", "") or ""), _to_utc(now_iso)))
     conn.commit()
     if wake != "archive":
         audit(conn, "event_card_wake", actor="event_cards",

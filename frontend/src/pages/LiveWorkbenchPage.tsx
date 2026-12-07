@@ -211,9 +211,9 @@ export default function LiveWorkbenchPage() {
         {msg && <span className="text-[13px] text-[#2e7d4f]">{msg}</span>}
         <div className="flex-1" />
         <div className="flex gap-1.5">
-          {(["overview", "portfolio", "picks"] as Tab[]).map((t) => (
+          {(["overview", "intel", "portfolio", "picks"] as Tab[]).map((t) => (
             <button key={t} onClick={() => setTab(t)} className={tabCls(t)}>
-              {t === "overview" ? "总览" : t === "portfolio" ? "持仓与收益" : "它看好的"}
+              {t === "overview" ? "总览" : t === "intel" ? "情报" : t === "portfolio" ? "持仓与收益" : "它看好的"}
             </button>
           ))}
         </div>
@@ -223,6 +223,44 @@ export default function LiveWorkbenchPage() {
         </button>
       </div>
 
+      {tab === "intel" && (
+        <div className="max-w-3xl mx-auto space-y-6">
+          <section>
+            <h3 className="text-base font-semibold mb-2">简报</h3>
+            {(data.briefings || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无简报</div>}
+            {(data.briefings || []).slice(0, 10).map((b: any) => (
+              <article key={b.notif_id} className="mb-4 pb-4 border-b border-[#eee5d5]">
+                <div className="text-sm text-[#a2937c]">{b.created_at} · {b.status}</div>
+                <h4 className="text-base font-medium mt-1">{b.title}</h4>
+                <p className="text-sm leading-6 whitespace-pre-wrap mt-1">{b.body}</p>
+              </article>
+            ))}
+          </section>
+          <section>
+            <h3 className="text-base font-semibold mb-2">解读卡</h3>
+            {(data.cards || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无解读卡</div>}
+            {(data.cards || []).map((c: any) => (
+              <article key={c.card_id} className="mb-4 pb-4 border-b border-[#eee5d5]">
+                <div className="text-sm text-[#a2937c]">{c.created_at} · {c.importance}{c.wake_status !== "archive" ? " · 已唤醒" : ""}</div>
+                <h4 className="text-base font-medium mt-1">{c.theme}</h4>
+                <p className="text-sm leading-6 mt-1">{c.what}</p>
+                {c.why && <p className="text-sm leading-6 text-[#8a6a1f] mt-1">影响：{c.why}</p>}
+                {c.watch && <p className="text-sm leading-6 text-[#5a7d4a] mt-1">盯：{c.watch}</p>}
+              </article>
+            ))}
+          </section>
+          <section>
+            <h3 className="text-base font-semibold mb-2">发现流</h3>
+            {(data.discovery || []).slice(0, 60).map((d: any) => (
+              <div key={d.discovery_id} className="text-sm leading-6 py-1 border-b border-[#f5efe3]">
+                <span className="text-[#a2937c]">{d.local_ts}</span>{" "}
+                <span className="text-[#a2937c]">{d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}</span>{" "}
+                {d.title}
+              </div>
+            ))}
+          </section>
+        </div>
+      )}
       {tab === "overview" && (
         <>
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">

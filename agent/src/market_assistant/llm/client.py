@@ -12,6 +12,47 @@ from decimal import Decimal
 from typing import Callable
 
 
+
+_PRICES_CACHE: dict = {"mtime": 0.0, "data": {}}
+
+
+def _load_prices() -> dict:
+    """config/model_prices.json（mtime 热重载）：model -> {"flat":元/次} 或
+    {"in":元/百万输入token,"out":元/百万输出token}。"""
+    path = os.environ.get("MA_MODEL_PRICES", "config/model_prices.json")
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return {}
+    if _PRICES_CACHE["data"] and _PRICES_CACHE["mtime"] == mtime:
+        return _PRICES_CACHE["data"]
+    try:
+        raw = json.load(open(path, encoding="utf-8"))
+        data = {k: v for k, v in raw.items() if isinstance(v, dict)}
+    except (OSError, ValueError):
+        data = {}
+    _PRICES_CACHE["mtime"] = mtime
+    _PRICES_CACHE["data"] = data
+    return data
+
+
+def _compute_cost(model: str, msg) -> Decimal:
+    """v82 自定义计费：价格表优先（flat 或 in/out 按量），无表走兜底。"""
+    table = _load_prices()
+    p = table.get(model)
+    fallback = Decimal(os.environ.get("MA_LLM_FALLBACK_COST", "0.01"))
+    if p is None:
+        return fallback
+    if "flat" in p:
+        return Decimal(str(p["flat"]))
+    tu = ((getattr(msg, "response_metadata", None) or {}).get("token_usage")) or {}
+    inp = tu.get("prompt_tokens") or tu.get("input_tokens") or 0
+    outp = tu.get("completion_tokens") or tu.get("output_tokens") or 0
+    if not inp and not outp:
+        return fallback
+    return (Decimal(inp) / Decimal(1_000_000) * Decimal(str(p["in"]))
+            + Decimal(outp) / Decimal(1_000_000) * Decimal(str(p["out"])))
+
 def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]]:
     """call_llm(model_env, prompt, max_tokens) -> (structured_dict, cost_cny)。"""
     from langchain_openai import ChatOpenAI
@@ -29,7 +70,8 @@ def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]
             temperature=0,
             timeout=timeout_s,   # 网络挂起上限，防 SSL 读取无限阻塞
         )
-        raw = client.invoke(prompt).content
+        msg = client.invoke(prompt)
+        raw = msg.content
         text = raw if isinstance(raw, str) else str(raw)
         # 结构化输出：模型可能包 ```json 围栏，做宽容解析
         text = text.strip()
@@ -42,6 +84,6 @@ def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]
             call.last_usage = dict(usage) if usage else None
         except Exception:
             call.last_usage = None
-        cost = Decimal("0.01")   # TokenPlus 免费额度期间按保底计；精确口径以 provider 账单为准
+        cost = _compute_cost(model, msg)   # v82：config/model_prices.json 自定义计费
         return data, cost
     return call
