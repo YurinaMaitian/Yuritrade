@@ -52,11 +52,21 @@ class LiveReview:
         self.brief_enabled = os.environ.get("MA_BRIEF_ENABLED", "1").lower() not in ("0", "false", "off")
         self.brief_minutes = {m.strip() for m in os.environ.get("MA_BRIEF_MINUTES", "00,30").split(",") if m.strip()}
 
+    @staticmethod
+    def _cst(now_iso: str) -> str:
+        """v63.2：forward 的 now 是 UTC（审计 slot 实锤 05:50Z）——简报时段窗口
+        （10<=hh<=14）在 UTC 下永不成立导致简报静默空转；统一转 +08:00 再判时段。"""
+        from datetime import datetime, timezone, timedelta
+        dt = datetime.fromisoformat(str(now_iso).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%dT%H:%M")
+
     # ---------- 5 分钟定期审议 ----------
     def maybe_review(self, now_iso: str, interval: int = 5) -> str:
         if self.review_interval <= 0:
             return "disabled"
-        slot = now_iso[:16]
+        slot = self._cst(now_iso)
         hh, mm = int(slot[11:13]), int(slot[14:16])
         if (hh * 60 + mm) % self.review_interval != 0 or slot == self._last_review_slot:
             return "skip"
@@ -141,7 +151,7 @@ class LiveReview:
     def maybe_brief(self, now_iso: str, channel: str = "qq:ops") -> Optional[str]:
         if not self.brief_enabled:
             return None
-        slot = now_iso[:16]
+        slot = self._cst(now_iso)
         hh, mm = int(slot[11:13]), int(slot[14:16])
         is_intraday = ((hh == 9 and mm >= 30) or (10 <= hh <= 14) or (hh == 15 and mm == 0)) \
             and slot[14:16] in self.brief_minutes
