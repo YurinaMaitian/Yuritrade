@@ -325,6 +325,21 @@ export default function LiveWorkbenchPage() {
             <div className={card}>
               <strong className="text-[13px]">复盘包 / 简报</strong>
               <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
+                {/* v68：简报渲染——此前后端已下发 data.briefings 但本面板只渲染
+                    data.reviews（EOD 复盘包），盘中简报从未上屏（2026-12-07 实案） */}
+                {data.briefings?.length > 0 && (
+                  <div className="space-y-1 mb-2">
+                    {data.briefings.slice(0, 6).map((b: any) => (
+                      <div key={b.notif_id} className="min-w-0">
+                        <div className="text-[10px] text-[#a2937c]">
+                          {String(b.created_at || "").slice(11, 16)} · 简报 · {b.status}
+                        </div>
+                        <div className="truncate">{b.title}</div>
+                        <div className="text-[11px] text-[#8a6a1f] whitespace-pre-wrap">{b.body}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {data.reviews?.length === 0 && <div className="text-[#a2937c]">暂无（EOD 后生成）</div>}
                 {data.reviews?.map((r: any) => (
                   <div key={r.review_id} className="flex justify-between items-center gap-2">
