@@ -33,20 +33,30 @@ def conn(tmp_path):
     return c
 
 
-def test_em_parse_and_blocklist_continue(conn):
+def test_em_blocked_archived_with_flag(conn):
+    """v74 原始先归档（规划拍板）：被拦条目入库标 blocked，展示/简报查询侧排除——
+    不再静默丢弃（'过滤发生在归档前=永远不知道漏了什么'）。"""
     stats = l2_flash.poll_flash(conn, fetch=lambda u: EM_FIXTURE, sources=("em",))
     assert stats["em"]["new"] == 2 and stats["em"]["blocked"] == 1
-    titles = [r["title"] for r in conn.execute("SELECT title FROM discovery_item")]
-    assert "娱乐圈某明星官宣恋情" not in titles          # v57 回归点：被拦不得入库
-    assert "算力租赁订单落地" in titles                    # <em> 标签已剥离
-    assert "央行今日开展5000亿元MLF操作" in titles       # 无 url 也可入库
+    assert stats["em"].get("archived_blocked") == 1
+    rows = {r["title"]: (r["filter_flags"] or "") for r in
+            conn.execute("SELECT title, filter_flags FROM discovery_item")}
+    assert "娱乐圈某明星官宣恋情" in rows                  # 原始先归档：入库
+    assert '"blocked":1' in rows["娱乐圈某明星官宣恋情"].replace(" ", "")
+    assert '"blocked":0' in rows["算力租赁订单落地"].replace(" ", "")
+    vis = [r["title"] for r in conn.execute(
+        "SELECT title FROM discovery_item"
+        " WHERE filter_flags NOT LIKE '%\"blocked\":1%'")]   # 展示侧口径
+    assert "娱乐圈某明星官宣恋情" not in vis
+    assert "央行今日开展5000亿元MLF操作" in rows          # 无 url 也可入库
 
 
 def test_em_idempotent(conn):
     f = lambda u: EM_FIXTURE
     l2_flash.poll_flash(conn, fetch=f, sources=("em",))
     stats = l2_flash.poll_flash(conn, fetch=f, sources=("em",))
-    assert stats["em"]["new"] == 0 and stats["em"]["seen"] == 2
+    # v74：被拦条目也入库 → 第二轮三条全部 seen（含 archived_blocked 的那条）
+    assert stats["em"]["new"] == 0 and stats["em"]["seen"] == 3
 
 
 def test_fetch_error_visible(conn):

@@ -175,9 +175,12 @@ class LiveReview:
         self._last_brief_slot = slot
         audit(self.conn, "brief_attempt", actor="live_review", detail={"slot": slot})
         from .notifications.outbox import enqueue
+        from . import triage as _triage
+        _triage.ensure_columns(self.conn)
         items = self.conn.execute(
             "SELECT route_id, title FROM discovery_item"
             " WHERE adapter_id IN ('l2_flash','dailyhot')"
+            " AND (filter_flags IS NULL OR filter_flags NOT LIKE '%\"blocked\":1%')"
             " ORDER BY retrieved_at DESC LIMIT 15").fetchall()
         # v69：原文全量进 prompt（此前截 60 字只剩标题，政治局会议这类'只有名字没有内容'）
         lines = "\n".join(f"- [{r['route_id']}] {r['title']}" for r in items) or "- 无"

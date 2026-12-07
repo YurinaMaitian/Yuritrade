@@ -176,6 +176,7 @@ def fetch_discovery(conn: sqlite3.Connection,
     fn = fetcher or _default_fetch
     allowed = routes if routes is not None else whitelisted_routes()
     new, seen, errs, blocked = 0, 0, 0, 0
+    n_blocked = n_allow = 0
     now = utcnow()
     for route in allowed:
         try:
@@ -187,6 +188,10 @@ def fetch_discovery(conn: sqlite3.Connection,
             n = _norm_item(route, idx, it)
             if is_blocked(n["title"]) or not is_relevant(n["title"]):
                 blocked += 1                  # v47：黑名单+财经白名单双过滤
+                if is_blocked(n["title"]):
+                    n_blocked += 1
+                else:
+                    n_allow += 1
                 continue
             raw_hash = hashlib.sha256(
                 json.dumps(n["raw"], sort_keys=True, ensure_ascii=False).encode()
@@ -208,4 +213,15 @@ def fetch_discovery(conn: sqlite3.Connection,
                  n["source_published_at"], now, now, "unverified", "{}"))
             new += 1
     conn.commit()
+    # v74：过滤不再静默——每轮丢弃原因落 filter_stats（每日来源覆盖报告的原料；
+    # 泛热榜条目量太大（百条/轮）不做逐条存档，计丢不存是防刷库的务实折中）
+    try:
+        from . import triage as _triage
+        from .db import utcnow
+        _triage.record_filter_stats(conn, ADAPTER_ID, ",".join(route_allowlist),
+                                     new + seen + blocked, n_blocked, n_allow, new,
+                                     utcnow())
+        conn.commit()
+    except Exception:
+        pass
     return {"new": new, "seen": seen, "errors": errs, "blocked": blocked}

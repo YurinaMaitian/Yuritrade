@@ -169,12 +169,17 @@ def poll_flash(conn: sqlite3.Connection,
             stats[name] = s
             continue
         from .discovery import is_blocked
+        from . import triage as _triage
+        _triage.ensure_columns(conn)
         for it in items:
             if not it.get("title"):
                 continue
+            # v74 原始先归档（规划拍板）：被拦条目仍入库、filter_flags 标 blocked，
+            # 过滤只控制展示/深加工（面板与简报查询侧排除）——不再静默丢弃
+            blocked_flag = 0
             if is_blocked(it["title"]):
                 s["blocked"] = s.get("blocked", 0) + 1
-                continue   # v57 修复：v50 误删 continue，被拦条目不得入库
+                blocked_flag = 1
             sid = f"{name}:{it['id']}"
             raw = json.dumps(it, sort_keys=True, ensure_ascii=False)
             h = hashlib.sha256(raw.encode()).hexdigest()
@@ -184,18 +189,26 @@ def poll_flash(conn: sqlite3.Connection,
             if dup:
                 s["seen"] += 1
                 continue
+            tri = _triage.fill(conn, {"title": it["title"], "adapter_id": ADAPTER,
+                                     "fact_status": "unverified"})
             conn.execute(
                 "INSERT INTO discovery_item(discovery_id, adapter_id,"
                 " adapter_version, route_id, source_item_id, canonical_url,"
                 " title, raw_payload_hash, source_published_at, first_seen_at,"
-                " retrieved_at, fact_status, coverage_flags)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " retrieved_at, fact_status, coverage_flags, filter_flags, triage)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (str(uuid.uuid4()), ADAPTER, VERSION, name, sid,
                  it.get("url"), it["title"][:200], h,
                  it.get("ts"), now, now, "unverified",
                  json.dumps({"tier": "L2", "source_name": it.get("source")},
-                            ensure_ascii=False)))
-            s["new"] += 1
+                            ensure_ascii=False),
+                 json.dumps({"blocked": blocked_flag}, ensure_ascii=False, separators=(",", ":")),  # compact：与查询侧 LIKE 匹配
+                 json.dumps(tri, ensure_ascii=False)))
+            if not blocked_flag:
+                s["new"] += 1
+            else:
+                s.setdefault("archived_blocked", 0)
+                s["archived_blocked"] += 1
         conn.commit()
         stats[name] = s
     return stats

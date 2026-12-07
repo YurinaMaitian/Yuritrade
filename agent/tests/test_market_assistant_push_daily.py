@@ -33,18 +33,19 @@ def _fake_loader(sym, start, end):
     return _FakeDF(rows)
 
 
-def test_filtered_mode_drops_p2_p3(tmp_path):
-    """filtered（默认）：p2/p3 被开关拦截，p0/p1 放行。"""
+def test_enqueue_always_inserts_v67(tmp_path):
+    """v67 解耦：入库不再看推送总闸——notification 是面板/工作台数据源，可见性
+    必须与投递策略解耦；p2/p3 的投递取舍归派发侧决定。所有优先级都入库。"""
     old = ob_mod._PUSH_MODE
     try:
-        ob_mod._PUSH_MODE = "filtered"
+        ob_mod._PUSH_MODE = "filtered"   # 即便 filtered 模式也不拦入库
         c = _conn(tmp_path)
-        assert ob_mod.enqueue(c, "qq", "t", "b", "k-p2", "p2") is None
-        assert ob_mod.enqueue(c, "qq", "t", "b", "k-p3", "p3") is None
+        assert ob_mod.enqueue(c, "qq", "t", "b", "k-p2", "p2") is not None
+        assert ob_mod.enqueue(c, "qq", "t", "b", "k-p3", "p3") is not None
         assert ob_mod.enqueue(c, "qq", "t", "b", "k-p1", "p1") is not None
         assert ob_mod.enqueue(c, "qq", "t", "b", "k-p0", "p0") is not None
         n = c.execute("SELECT COUNT(*) FROM notification").fetchone()[0]
-        assert n == 2
+        assert n == 4
     finally:
         ob_mod._PUSH_MODE = old
 

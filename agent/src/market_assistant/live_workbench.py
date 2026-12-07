@@ -277,11 +277,15 @@ def _discovery_visible(title: str, adapter_id: str) -> bool:
 
 
 def discovery_list(conn: sqlite3.Connection, limit: int = 30) -> list:
-    """发现层线索：L2 快媒体 + 热榜（不含官方文档，那是另一面板）。"""
+    """发现层线索：L2 快媒体 + 热榜（不含官方文档，那是另一面板）。
+    v74：原始先归档后，被标 blocked 的条目在查询侧排除（过滤管展示）。"""
+    from . import triage as _triage
+    _triage.ensure_columns(conn)
     rows = conn.execute(
         "SELECT discovery_id, adapter_id, route_id, title, canonical_url,"
         " retrieved_at, coverage_flags FROM discovery_item"
         " WHERE adapter_id IN ('l2_flash','dailyhot','social')"
+        " AND (filter_flags IS NULL OR filter_flags NOT LIKE '%\"blocked\":1%')"
         " ORDER BY retrieved_at DESC LIMIT ?", (limit * 10,)).fetchall()
     out = []
     for r in rows:

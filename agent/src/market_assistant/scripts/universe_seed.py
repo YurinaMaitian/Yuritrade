@@ -72,13 +72,16 @@ def _sym(code6: str) -> str:
 def seed_list(conn: sqlite3.Connection, fetcher=None) -> int:
     """全 A 代码表入库（含 ETF/北交所；ST 打标不剔除——过滤是展示层的事）。"""
     import akshare as ak
-    fetcher = fetcher or (lambda: ak.stock_info_a_code_name())
+    # v73.1：stock_info_a_code_name 依赖交易所网页、上游表头变更即炸（2026-12-07 实案）；
+    # 换东财快照接口（一次调用全 A+ETF+北交所，稳定性好一个量级）。列名优先、位置兜底。
+    fetcher = fetcher or (lambda: ak.stock_zh_a_spot_em())
     df = fetcher()
+    has_named = hasattr(df, "columns") and "代码" in list(df.columns)
     now = datetime.now(TIMEZONE8).isoformat()
     n = 0
     for _, row in df.iterrows():
-        code6 = str(row.iloc[0]).zfill(6)
-        name = str(row.iloc[1])
+        code6 = (str(row["代码"]) if has_named else str(row.iloc[0])).zfill(6)
+        name = str(row["名称"]) if has_named else str(row.iloc[1])
         conn.execute(
             "INSERT INTO instrument(symbol, code6, name, exchange, is_etf, is_st, list_status, seeded_at)"
             " VALUES(?,?,?,?,?,?,?,?)"
