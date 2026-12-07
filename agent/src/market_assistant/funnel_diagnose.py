@@ -40,8 +40,8 @@ def summary(conn: sqlite3.Connection, day: Optional[str] = None) -> dict:
         "parse":          None,   # v70：解析成功/失败
         "filter_drop":    None,   # v70：filter_flags 埋点后实数（原始先归档，过滤管展示）
         "discovery_saved": _cnt(conn, "SELECT COUNT(*) FROM discovery_item WHERE retrieved_at LIKE ?", (like,)),
-        "deep_read":      0,      # v72 解读卡
-        "event_card":     0,      # v72 解读卡
+        "deep_read":      _cnt(conn, "SELECT COUNT(*) FROM event_card WHERE created_at LIKE ?", (like,)),
+        "event_card":     _cnt(conn, "SELECT COUNT(*) FROM event_card WHERE created_at LIKE ?", (like,)),
         # —— 候选与行情池 ——
         "universe":       _cnt(conn, "SELECT COUNT(*) FROM instrument WHERE list_status='L'"),
         "candidate":      _cnt(conn, "SELECT COUNT(*) FROM candidate_list WHERE created_at LIKE ?", (like,))

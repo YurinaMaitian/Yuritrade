@@ -1,0 +1,145 @@
+"""解读卡（v72-MVP，2026-12-07 规划拍板）：发现→分诊→**解读**→确定性唤醒 的第三环。
+
+消费 v74 分诊的 deep_read_recommendation 标记：对值得深读的快讯用 cheap worker（已过
+Gate 1 的 deepseek）产出结构化解读卡（what/why/watch/实体/影响标的），入库供简报引用
+与下游检索；随后由**确定性规则**判定是否唤醒 Trader（§5.7+拍板扩展）——
+LLM 只产卡，永不自行唤醒/下单。
+
+唤醒规则（MVP 版，全确定性）：
+    actionability ∈ {trader_review, position_risk}  → 记 wake 审计（持仓相关时
+        由 live_review 的既有审议路径接管实际 Trader 调用——无持仓则留审计待办）
+    其余                                              → 仅归档（archive）
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import uuid
+from typing import Optional
+
+from .db import audit
+
+CARD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "theme": {"type": "string"},
+        "what": {"type": "string"},
+        "why": {"type": "string"},
+        "watch": {"type": "string"},
+        "entities": {"type": "array", "items": {"type": "string"}},
+        "affected_symbols": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["theme", "what", "why", "watch"],
+}
+
+
+def ensure_table(conn: sqlite3.Connection) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS event_card(
+        card_id TEXT PRIMARY KEY,
+        discovery_id TEXT NOT NULL,
+        symbol TEXT,
+        theme TEXT,
+        what TEXT,
+        why TEXT,
+        watch TEXT,
+        entities_json TEXT,
+        affected_symbols_json TEXT,
+        importance TEXT,
+        actionability TEXT,
+        wake_status TEXT DEFAULT 'archive',   -- archive | wake_logged | escalated
+        model_env TEXT,
+        cost_cny TEXT,
+        created_at TEXT,
+        UNIQUE(discovery_id))""")
+    conn.commit()
+
+
+def pending_items(conn: sqlite3.Connection, limit: int) -> list:
+    """待解读：分诊建议深读 且 尚无卡。"""
+    ensure_table(conn)
+    return conn.execute(
+        "SELECT d.discovery_id, d.title, d.route_id, d.triage, d.retrieved_at"
+        " FROM discovery_item d"
+        " WHERE json_extract(d.triage,'$.deep_read_recommendation') = 1"
+        " AND NOT EXISTS (SELECT 1 FROM event_card e WHERE e.discovery_id = d.discovery_id)"
+        " ORDER BY d.retrieved_at DESC LIMIT ?", (limit,)).fetchall()
+
+
+def _prompt(item) -> str:
+    tri = {}
+    try:
+        tri = json.loads(item["triage"] or "{}")
+    except ValueError:
+        pass
+    return (
+        "你是市场解读员。对这条快讯输出结构化解读 JSON：\n"
+        f"快讯：{item['title']}\n"
+        f"分诊参考：importance={tri.get('importance')}, relevance={tri.get('relevance')}\n"
+        "字段：theme(主题) / what(发生了什么，带主体与数字，禁空泛) / why(为什么重要，"
+        "影响链：谁受益谁承压) / watch(接下来盯什么) / entities(实体数组) / "
+        "affected_symbols(提及的A股代码数组，可空)。"
+    )
+
+
+def interpret(conn: sqlite3.Connection, analyzer, item, now_iso: str) -> Optional[str]:
+    ensure_table(conn)
+    try:
+        result = analyzer.analyze("event_card", _prompt(item), CARD_SCHEMA)
+    except Exception as exc:
+        audit(conn, "event_card_failed", actor="event_cards",
+              detail={"discovery_id": item["discovery_id"], "error": str(exc)[:160]})
+        return None
+    if not getattr(result, "ok", False):
+        audit(conn, "event_card_not_ok", actor="event_cards",
+              detail={"discovery_id": item["discovery_id"],
+                      "error": str(getattr(result, "error", "") or "")[:160]})
+        return None
+    out = result.structured or {}
+    try:
+        tri = json.loads(item["triage"] or "{}")
+    except ValueError:
+        tri = {}
+    wake = wake_decision(tri.get("actionability"))
+    cid = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO event_card(card_id, discovery_id, symbol, theme, what, why, watch,"
+        " entities_json, affected_symbols_json, importance, actionability, wake_status,"
+        " model_env, cost_cny, created_at)"
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (cid, item["discovery_id"], None, str(out.get("theme", ""))[:80],
+         str(out.get("what", "")), str(out.get("why", "")), str(out.get("watch", "")),
+         json.dumps(out.get("entities") or [], ensure_ascii=False),
+         json.dumps(out.get("affected_symbols") or [], ensure_ascii=False),
+         tri.get("importance"), tri.get("actionability"), wake,
+         getattr(result, "model_env", None),
+         str(getattr(result, "cost_cny", "") or ""), now_iso))
+    conn.commit()
+    if wake != "archive":
+        audit(conn, "event_card_wake", actor="event_cards",
+              detail={"card_id": cid, "discovery_id": item["discovery_id"],
+                      "actionability": tri.get("actionability"), "rule": "deterministic_§5.7"})
+    return cid
+
+
+def wake_decision(actionability: Optional[str]) -> str:
+    """确定性唤醒判定（拍板：规则判定，LLM 无权唤醒）。"""
+    if actionability in ("trader_review", "position_risk"):
+        return "wake_logged"
+    return "archive"
+
+
+def sweep(conn: sqlite3.Connection, analyzer, budget: Optional[int] = None,
+          now_iso: str = "") -> dict:
+    """每槽预算内解读最旧未读条目（按 importance 优先）。"""
+    ensure_table(conn)
+    budget = budget if budget is not None else int(
+        os.environ.get("MA_CARD_BUDGET_PER_SLOT", "3"))
+    items = pending_items(conn, budget * 4)
+    made = 0
+    for it in items:
+        if made >= budget:
+            break
+        if interpret(conn, analyzer, it, now_iso):
+            made += 1
+    return {"budget": budget, "cards": made, "pending_seen": len(items)}

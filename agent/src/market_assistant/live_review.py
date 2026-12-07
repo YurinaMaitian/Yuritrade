@@ -167,6 +167,25 @@ class LiveReview:
                 "\n仅输出 JSON：{\"action\":\"APPROVE\"或\"VETO\",\"reason\":\"一句话\"}。"
                 "证据不足或常规波动 → APPROVE；出现证伪持仓逻辑的信号 → VETO。")
 
+    def maybe_cards(self, now_iso: str) -> dict:
+        """v72-MVP：解读卡清扫——跟随审议槽触发（盘后政策消息同样产卡），
+        每槽预算 MA_CARD_BUDGET_PER_SLOT（默认 3）条；唤醒判定全确定性。"""
+        from . import event_cards
+        slot = self._cst(now_iso)
+        if slot == getattr(self, "_last_cards_slot", None):
+            return {"cards": 0, "skipped": "dup_slot"}
+        self._last_cards_slot = slot
+        try:
+            res = event_cards.sweep(self.conn, self.analyzer, now_iso=slot)
+        except Exception as exc:
+            audit(self.conn, "event_cards_sweep_failed", actor="live_review",
+                  detail={"slot": slot, "error": str(exc)[:160]})
+            return {"cards": 0, "error": str(exc)[:100]}
+        if res["cards"]:
+            audit(self.conn, "event_cards_sweep", actor="live_review",
+                  detail={"slot": slot, **res})
+        return res
+
     # ---------- LLM 简报 ----------
     def maybe_brief(self, now_iso: str, channel: str = None) -> Optional[str]:
         # v77：渠道可配（MA_BRIEF_CHANNEL）——QQ 通道未配通时切 "web" 即 sent
