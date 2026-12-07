@@ -439,8 +439,23 @@ def trader_activity(conn: sqlite3.Connection, limit: int = 20) -> dict:
         " t.playbook_id FROM decision_validity v"
         " LEFT JOIN ex_ante_thesis t ON t.decision_id = v.decision_id"
         " ORDER BY v.created_at DESC LIMIT ?", (limit,)).fetchall()
-    return {"wakes": [dict(r) for r in wakes],
-            "decisions": [dict(r) for r in decisions]}
+    # v62 显示修复：库存 UTC、前端原样渲染导致"04:50"类错乱显示——
+    # 出 API 前统一转 +08:00（仅展示层转换，存储与审计保持 UTC 不动）。
+    def _cst(x: str) -> str:
+        if not x:
+            return x
+        try:
+            from datetime import datetime, timezone, timedelta
+            dt = datetime.fromisoformat(str(x).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone(timedelta(hours=8))).strftime("%m-%dT%H:%M")
+        except ValueError:
+            return x
+    return {"wakes": [{**dict(r), "bar_ts": _cst(r["bar_ts"]),
+                       "created_at": _cst(r["created_at"])} for r in wakes],
+            "decisions": [{**dict(r), "as_of": _cst(r["as_of"]),
+                           "valid_until": _cst(r["valid_until"])} for r in decisions]}
 
 
 def _now() -> str:
