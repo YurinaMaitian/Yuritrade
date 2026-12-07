@@ -80,7 +80,12 @@ def _load_env(path: str = "/home/minds/yuritrade/.env") -> None:
         pass
 
 
-def _call(base: str, key: str, model: str, prompt: str, max_tokens: int = 800) -> dict:
+def _call(base: str, key: str, model: str, prompt: str,
+          max_tokens: int = None) -> dict:
+    # v71.1：max_tokens 默认读 MA_LLM_MAX_OUTPUT_TOKENS（与 forward 的 Analyzer 对齐），
+    # 缺省 800 控制门禁成本；timeout 90s——免费模型长输出可达 40s+，30s 会误杀
+    if max_tokens is None:
+        max_tokens = int(os.environ.get("MA_LLM_MAX_OUTPUT_TOKENS", "800"))
     req = urllib.request.Request(
         base.rstrip("/") + "/chat/completions",
         data=json.dumps({"model": model,
@@ -88,11 +93,13 @@ def _call(base: str, key: str, model: str, prompt: str, max_tokens: int = 800) -
                          "max_tokens": max_tokens}).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     t0 = time.time()
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=90) as resp:
         payload = json.loads(resp.read())
     dt = time.time() - t0
-    msg = (payload.get("choices") or [{}])[0].get("message", {})
+    ch = (payload.get("choices") or [{}])[0]
+    msg = ch.get("message", {})
     return {"latency": dt, "text": msg.get("content") or "",
+            "finish_reason": ch.get("finish_reason"),
             "prompt_tokens": (payload.get("usage") or {}).get("prompt_tokens"),
             "completion_tokens": (payload.get("usage") or {}).get("completion_tokens")}
 
@@ -126,7 +133,7 @@ def run() -> dict:
         if not model:
             report[role] = {"model": None, "error": f"{env_name} 未设置"}
             continue
-        lat, passes, fields_ok, probes_ok, timeouts, usage = [], 0, 0, 0, 0, [0, 0]
+        lat, passes, fields_ok, probes_ok, timeouts, usage, length_stops = [], 0, 0, 0, 0, [0, 0], 0
         total = len(TASKS) * ROUNDS
         for task in TASKS:
             for _ in range(ROUNDS):
@@ -138,6 +145,8 @@ def run() -> dict:
                           file=sys.stderr)
                     continue
                 lat.append(r["latency"])
+                if r.get("finish_reason") == "length":
+                    length_stops += 1
                 usage[0] += r["prompt_tokens"] or 0
                 usage[1] += r["completion_tokens"] or 0
                 data = _extract_json(r["text"])
@@ -161,6 +170,7 @@ def run() -> dict:
             "field_complete_rate": round(fields_ok / ok_rounds, 2) if ok_rounds else 0,
             "evidence_probe_rate": round(probes_ok / (ok_rounds * sum(1 for t in TASKS if t["probe"]) / len(TASKS)), 2) if ok_rounds else 0,
             "p50_latency_s": p50, "p95_latency_s": p95,
+            "length_stop_rate": round(length_stops / ok_rounds, 2) if ok_rounds else 0,
             "prompt_tokens": usage[0], "completion_tokens": usage[1],
         }
     return report
@@ -180,6 +190,7 @@ def main() -> None:
         print(f"    JSON 解析通过率 {r['json_parse_rate']*100:.0f}% | 字段齐全率 {r['field_complete_rate']*100:.0f}%"
               f" | 证据抽查命中率 {r['evidence_probe_rate']*100:.0f}%")
         print(f"    p50 {r['p50_latency_s']:.2f}s / p95 {r['p95_latency_s']:.2f}s | "
+              f"length截断率 {r['length_stop_rate']*100:.0f}%（话痨度，越低越好） | "
               f"超时/失败 {r['timeout_or_error']}/{r['rounds']} | tokens {r['prompt_tokens']}+{r['completion_tokens']}")
     print("\n门禁线（建议）：JSON 通过率 ≥0.8 且字段齐全率 ≥0.8 且 p95 ≤20s → 允许进分诊链（影子）；")
 
