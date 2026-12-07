@@ -77,7 +77,7 @@ class LiveReview:
         delta = {k: marks[k] - prev.get(k, 0) for k in marks}
         watcher = MarketWatcher(self.conn, run_id="live")
         if not any(delta.values()):
-            watcher.emit(WakeEvent("ALL", "watcher", "NO_CHANGE", slot,
+            watcher.emit(WakeEvent("ALL", "watcher", "NO_CHANGE", f"{slot}+08:00",
                                    f"ALL|watcher|PERIODIC_REVIEW|{slot}", {"slot": slot}))
             return "no_change"
         decided = 0

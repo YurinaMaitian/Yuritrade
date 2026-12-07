@@ -102,7 +102,11 @@ EM_URL = ("https://np-weblist.eastmoney.com/comm/web/getFastNewsList"
           "&req_trace={ts}")
 # v59 多栏目（2026-12-07 实测）：101=A股大盘播报 102=港股 103=A股个股电报
 # 104=综合/要闻。四栏目 ≈ 同花顺快讯页 tab 结构；可用 EM_FAST_COLUMNS 覆盖。
-EM_FAST_COLUMNS = os.environ.get("EM_FAST_COLUMNS", "101,102,103,104")
+EM_FAST_COLUMNS = os.environ.get(
+    "EM_FAST_COLUMNS",
+    # v65 全量栏目（2026-12-07 实测）：100/105/106/110 承载政治局级政策要闻，
+    # 107 宏观汇率 108 债券 109 ETF——补全政策覆盖盲区；同题跨栏目按标题去重
+    "100,101,102,103,104,105,106,107,108,109,110")
 
 
 def fetch_em_flash(fetch: Optional[Callable[[str], str]] = None,
