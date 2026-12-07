@@ -307,6 +307,7 @@ export default function LiveWorkbenchPage() {
                 {data.discovery?.length === 0 && <div className="text-[#a2937c]">暂无线索（worker 每 ~5 分钟轮询）</div>}
                 {data.discovery?.map((d: any) => (
                   <div key={d.discovery_id} className="min-w-0">
+                    {d.local_ts && <span className="text-[#a2937c] text-xs">{d.local_ts}</span>}{" "}
                     <span className="text-[#a2937c] text-xs">
                       {d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}
                     </span>{" "}

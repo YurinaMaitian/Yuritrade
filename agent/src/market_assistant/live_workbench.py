@@ -127,7 +127,8 @@ def briefings(conn: sqlite3.Connection, limit: int = 20) -> list:
     rows = conn.execute(
         "SELECT notif_id, title, body, priority, status, created_at"
         " FROM notification ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-    return [dict(r) for r in rows]
+    # v77：显示边界转 +08:00（此前 created_at 原样下发，面板显示 07:00=UTC 的误会来源）
+    return [{**dict(r), "created_at": _cst(r["created_at"])} for r in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -276,6 +277,21 @@ def _discovery_visible(title: str, adapter_id: str) -> bool:
     return True
 
 
+
+def _cst(x: str) -> str:
+    """显示边界统一转换：库存 UTC → +08:00（存储纪律不变：库内永远 UTC，
+    只在出 API 前转换——'不是一个模块一个时钟，是同一个钟配三个表'的补表行动）。"""
+    if not x:
+        return x
+    try:
+        from datetime import datetime, timezone, timedelta
+        dt = datetime.fromisoformat(str(x).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone(timedelta(hours=8))).strftime("%m-%dT%H:%M")
+    except ValueError:
+        return x
+
 def discovery_list(conn: sqlite3.Connection, limit: int = 30) -> list:
     """发现层线索：L2 快媒体 + 热榜（不含官方文档，那是另一面板）。
     v74：原始先归档后，被标 blocked 的条目在查询侧排除（过滤管展示）。"""
@@ -291,7 +307,7 @@ def discovery_list(conn: sqlite3.Connection, limit: int = 30) -> list:
     for r in rows:
         if not _discovery_visible(r["title"], r["adapter_id"]):
             continue
-        out.append(dict(r))
+        out.append({**dict(r), "local_ts": _cst(r["retrieved_at"])[6:]})   # HH:MM 本地
         if len(out) >= limit:
             break
     return out

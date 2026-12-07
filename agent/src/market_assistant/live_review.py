@@ -83,7 +83,12 @@ class LiveReview:
             return "disabled"
         slot = self._cst(now_iso)
         hh, mm = int(slot[11:13]), int(slot[14:16])
-        if (hh * 60 + mm) % self.review_interval != 0 or slot == self._last_review_slot:
+        # v77 夜间降频：交易时段（09:15-15:00）按配置间隔；盘外自动放宽到
+        # MA_REVIEW_NIGHT_INTERVAL（默认 30 分钟）——盘后心跳太密观感吵
+        trading = "09:15" <= slot[11:16] <= "15:00"
+        eff = self.review_interval if trading else max(
+            self.review_interval, int(os.environ.get("MA_REVIEW_NIGHT_INTERVAL", "30")))
+        if (hh * 60 + mm) % eff != 0 or slot == self._last_review_slot:
             return "skip"
         self._last_review_slot = slot
         marks = self._watermarks()
@@ -163,7 +168,9 @@ class LiveReview:
                 "证据不足或常规波动 → APPROVE；出现证伪持仓逻辑的信号 → VETO。")
 
     # ---------- LLM 简报 ----------
-    def maybe_brief(self, now_iso: str, channel: str = "qq:ops") -> Optional[str]:
+    def maybe_brief(self, now_iso: str, channel: str = None) -> Optional[str]:
+        # v77：渠道可配（MA_BRIEF_CHANNEL）——QQ 通道未配通时切 "web" 即 sent
+        channel = channel or os.environ.get("MA_BRIEF_CHANNEL", "qq:ops")
         if not self.brief_enabled:
             return None
         slot = self._cst(now_iso)
