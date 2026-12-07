@@ -18,7 +18,10 @@ SRC = "akshare_forward"   # 与 forward 实盘采集同源同口径（均为 sin
 
 def backfill_minutes(conn, symbols: str, fetcher=None, sleep_s: float = 2.0) -> dict:
     import akshare as ak
-    fetcher = fetcher or (lambda s: ak.stock_zh_a_minute(symbol=s, period="1"))
+    # v79.2：1.20.46 更名 stock_zh_a_minute → stock_zh_a_hist_min_sina（与日线同款），
+    # 新旧名防御兼容
+    _min_fn = getattr(ak, "stock_zh_a_hist_min_sina", None) or ak.stock_zh_a_minute
+    fetcher = fetcher or (lambda s: _min_fn(symbol=s, period="1"))
     done = skipped_rows = 0
     for sym in [s.strip() for s in symbols.split(",") if s.strip()]:
         code6 = sym.split(".")[0]
