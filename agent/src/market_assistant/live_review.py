@@ -85,6 +85,10 @@ class LiveReview:
                 out = result.output or {}
                 if out.get("action") == "VETO":
                     self._veto_symbol(sym, slot, str(out.get("reason", "")))
+            else:   # v63：ok=False（API 报错响应）此前静默吞掉——必须留痕
+                audit(self.conn, "trader_review_not_ok", actor="live_review",
+                      detail={"symbol": sym, "slot": slot,
+                              "error": str(getattr(result, "error", "") or result.output)[:160]})
         audit(self.conn, "periodic_review", actor="live_review",
               detail={"slot": slot, "delta": delta, "decided": decided})
         return f"reviewed:{decided}"
@@ -164,7 +168,10 @@ class LiveReview:
             audit(self.conn, "brief_failed", actor="live_review",
                   detail={"slot": slot, "error": str(exc)[:160]})
             return None
-        if not getattr(result, "ok", False):
+        if not getattr(result, "ok", False):   # v63：静默洞补审计
+            audit(self.conn, "brief_not_ok", actor="live_review",
+                  detail={"slot": slot,
+                          "error": str(getattr(result, "error", "") or result.output)[:160]})
             return None
         out = result.output or {}
         body = f"{str(out.get('summary', '')).strip()}\n关注：{str(out.get('watch', '')).strip()}"

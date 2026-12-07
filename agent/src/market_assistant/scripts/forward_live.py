@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import argparse
 import os
+import socket
+
+socket.setdefaulttimeout(15)   # v63：akshare/新浪连接级 hang 无超时也无异常，
+                                 # 全局 TCP 兜底 15s；进程内其余网络操作均应有自身超时
 import time
 from decimal import Decimal
 from pathlib import Path
