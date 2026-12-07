@@ -6,6 +6,11 @@ outbox 按指数退避重试，不丢、不重复（dedup_key 已在入队时合
 """
 
 from __future__ import annotations
+import socket
+
+socket.setdefaulttimeout(15)   # v64：发现层宿主进程的 TCP 兜底——
+                                 # em/ths/dailyhot 任一连接级 hang 都会冻住轮询
+                                 # （v63 只加了 forward，qqworker 遗漏 = 复发根源）
 
 import os
 import sys
