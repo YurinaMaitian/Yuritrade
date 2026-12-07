@@ -123,6 +123,18 @@ def files_list(conn: sqlite3.Connection, limit: int = 20) -> list:
     return [dict(r) for r in rows]
 
 
+def recent_cards(conn: sqlite3.Connection, limit: int = 20) -> list:
+    """首页"重要事件及证据"区块数据源：解读卡 + 源快讯标题，时间转 +08:00。"""
+    from . import event_cards as _ec
+    _ec.ensure_table(conn)
+    rows = conn.execute(
+        "SELECT e.card_id, e.theme, e.what, e.why, e.watch, e.importance,"
+        " e.actionability, e.wake_status, e.created_at, d.title AS src_title"
+        " FROM event_card e LEFT JOIN discovery_item d ON d.discovery_id = e.discovery_id"
+        " ORDER BY e.created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [{**dict(r), "created_at": _cst(r["created_at"])} for r in rows]
+
+
 def briefings(conn: sqlite3.Connection, limit: int = 20) -> list:
     rows = conn.execute(
         "SELECT notif_id, title, body, priority, status, created_at"

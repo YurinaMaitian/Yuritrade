@@ -242,6 +242,47 @@ export default function LiveWorkbenchPage() {
             ))}
           </div>
 
+          {/* v81 默认场景三区块（规划拍板 §5）：需要注意什么 / 重要事件及证据 / Trader 在做什么 */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
+            <div className={card}>
+              <strong>⚠️ 现在需要注意什么</strong>
+              <div className="mt-1 space-y-1 text-[12px]">
+                <div>持仓 {fmt(paper?.positions?.length)} 只 / 候选 {fmt(data.candidates?.length)} 只 / 解读卡 {fmt(data.pipeline?.stages?.cards)} 张</div>
+                <div>今日 LLM ¥{u.today?.cost ?? 0}（{fmt(u.today?.calls)} 次，含小卡解析）</div>
+                <div>非心跳唤醒 {fmt(data.pipeline?.stages?.wake)} 次 / 简报 {fmt(data.briefings?.length)} 条</div>
+                {data.briefings?.[0] && <div>最新：{String(data.briefings[0].created_at).slice(6)} {data.briefings[0].title}</div>}
+              </div>
+            </div>
+            <div className={card}>
+              <strong>📰 重要事件及证据</strong>
+              <div className="mt-1 space-y-1 max-h-44 overflow-y-auto">
+                {(data.cards || []).length === 0 && <div className="text-[12px] text-[#a2937c]">暂无解读卡（盘中随深读条目产出）</div>}
+                {(data.cards || []).slice(0, 8).map((c: any) => (
+                  <div key={c.card_id} className="text-[12px] min-w-0">
+                    <span className="text-[#a2937c]">{String(c.created_at).slice(6)}</span>{" "}
+                    <span className={c.wake_status !== "archive" ? "text-[#8a2f2f] font-medium" : "font-medium"}>{c.theme}</span>
+                    <div className="text-[#6b5d43]">{c.what}</div>
+                    {c.why ? <div className="text-[11px] text-[#8a6a1f]">影响：{c.why}</div> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className={card}>
+              <strong>🧠 Trader 与模拟盘在做什么</strong>
+              <div className="mt-1 space-y-1 max-h-44 overflow-y-auto text-[12px]">
+                {(data.activity?.wakes || []).filter((w: any) => w.kind !== "scheduler").slice(0, 6).map((w: any, i: number) => (
+                  <div key={i} className="min-w-0">
+                    <span className="text-[#a2937c]">{String(w.bar_ts || "").slice(6)}</span>{" "}
+                    <span className="font-medium">{w.symbol}</span> <span className="text-[#8a6a1f]">{w.wake_reason}</span>
+                  </div>
+                ))}
+                {(data.activity?.wakes || []).filter((w: any) => w.kind !== "scheduler").length === 0 &&
+                  <div className="text-[#a2937c]">无 Trader 唤醒（调度心跳已折叠至活动流水）</div>}
+                <div className="text-[#a2937c]">今日漏斗 feature_ready {fmt(data.pipeline?.stages?.feature_ready)} / trigger {fmt(data.pipeline?.stages?.trigger)} / order {fmt(data.pipeline?.stages?.order)}</div>
+              </div>
+            </div>
+          </div>
+
           {/* 第二排：六宫格（每栏等宽，发现/复盘/关注股/心里话都有正经空间） */}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             <div className={card}>

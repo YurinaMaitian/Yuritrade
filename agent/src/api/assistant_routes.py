@@ -599,6 +599,7 @@ def register_assistant_routes(
                 "thoughts": lw.trader_thoughts(conn),
                 "activity": lw.trader_activity(conn),
                 "pipeline": ma_funnel.summary(conn),
+                "cards": lw.recent_cards(conn),
                 "candidates": lw.advisor_candidates(conn),
                 "real_trading": "disabled",
             }
