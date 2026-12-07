@@ -71,6 +71,14 @@ class ForwardRunner:
             for se in self._strategy_engines.values():
                 for sym, b in bars.items():
                     se.on_bar(b, day)
+        # v79 盘中特征：同 bar 驱动 VOLUME_ANOMALY 唤醒（确定性；样本不足记 warming 攒历史）
+        from . import market_features as _mf
+        for sym, b in bars.items():
+            try:
+                _mf.watcher_tick(self.conn, sym, b.source_ts)
+            except Exception as exc:
+                audit(self.conn, "watcher_tick_failed", actor="forward",
+                      detail={"symbol": sym, "error": str(exc)[:160]})
         # v61.1：opening 改为默认常开（v53 挂 --playbook opening 与 big_yang 互斥是
         # 设计错误；评估成本可忽略——每标每日 09:45 后仅一次，且不干扰 playbook 语义）
         if self.playbook in ("", "opening") and bars:
