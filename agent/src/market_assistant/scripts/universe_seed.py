@@ -69,37 +69,97 @@ def _sym(code6: str) -> str:
     return f"{code6}.SZ"
 
 
+def _fetch_list_exchange(fetch=None) -> list[dict]:
+    """交易所官方代码表（SSE 主板+科创板、SZSE A股）。urllib 直连，不碰东财 push2。
+
+    返回 [{code6, name, exchange, delisted}]；北交所本期跳过（BSE 接口未接，覆盖缺口如实标注）。
+    字段提取做防御式多键回退——交易所接口表头历史上也改过年份。
+    """
+    import urllib.request
+    out = []
+    headers = {"User-Agent": "Mozilla/5.0", "Referer": "http://www.sse.com.cn/"}
+
+    def get(url, referer):
+        req = urllib.request.Request(url, headers={**headers, "Referer": referer})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read())
+
+    # —— 上交所：主板(STOCK_TYPE=1) + 科创板(8)，一次大页拉全 ——
+    for stype in ("1", "8"):
+        url = ("http://query.sse.com.cn/sseQuery/commonQuery.do?"
+               f"STOCK_TYPE={stype}&sqlId=COMMON_SSE_CP_GPJCTPZ_GPLB_GP_L"
+               "&COMPANY_STATUS=2,4,5,7,8&type=inParams&isPagination=true"
+               "&pageHelp.cacheSize=1&pageHelp.beginPage=1&pageHelp.pageSize=10000")
+        try:
+            payload = fetch(url, "http://www.sse.com.cn/") if fetch else get(url, "http://www.sse.com.cn/")
+        except Exception as exc:
+            print(f"[seed-list] 上交所 STOCK_TYPE={stype} 拉取失败：{exc}", file=sys.stderr)
+            continue
+        for r in (payload.get("pageHelp", {}).get("data") or []):
+            raw = str(r.get("A_STOCK_CODE") or "").strip()
+            name = str(r.get("COMPANY_ABBR") or r.get("SEC_NAME_CN") or "")
+            if not raw or not name:
+                continue
+            code = raw.zfill(6)
+            delisted = str(r.get("DELIST_DATE") or "-") not in ("-", "", "None")
+            out.append({"code6": code, "name": name, "exchange": "SH", "delisted": delisted})
+
+    # —— 深交所：CATALOGID=1110（A股列表）；先试一次大页，回退分页 ——
+    base = ("https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=1110"
+            "&TABKEY=tab1&random=%s" % random.random())
+    rows = []
+    try:
+        payload = fetch(base + "&PAGENO=1&PAGESIZE=5000", "https://www.szse.cn/market/product/stock/list/index.html") \
+            if fetch else get(base + "&PAGENO=1&PAGESIZE=5000", "https://www.szse.cn/market/product/stock/list/index.html")
+        meta = payload[0].get("metadata", {})
+        data = payload[0].get("data") or []
+        if meta.get("recordcount", 0) > len(data):   # 大页被拒 → 分页兜底
+            for p in range(2, int(meta.get("pagecount", 1)) + 1):
+                pl = fetch(f"{base}&PAGENO={p}&PAGESIZE=5000", "https://www.szse.cn/") \
+                    if fetch else get(f"{base}&PAGENO={p}&PAGESIZE=5000", "https://www.szse.cn/")
+                data.extend(pl[0].get("data") or [])
+                time.sleep(0.5)
+        rows = data
+    except Exception as exc:
+        print(f"[seed-list] 深交所拉取失败：{exc}", file=sys.stderr)
+    for r in rows:
+        raw = str(r.get("zqdm") or r.get("gpdm") or r.get("证券代码") or "").strip()
+        name = str(r.get("gsjc") or r.get("gpjc") or r.get("公司简称") or "")
+        if not raw or not name:
+            continue
+        code = raw.zfill(6)
+        out.append({"code6": code, "name": name, "exchange": "SZ", "delisted": False})
+    return out
+
+
 def seed_list(conn: sqlite3.Connection, fetcher=None) -> int:
-    """全 A 代码表入库（含 ETF/北交所；ST 打标不剔除——过滤是展示层的事）。"""
-    import akshare as ak
-    # v73.1：stock_info_a_code_name 依赖交易所网页、上游表头变更即炸（2026-12-07 实案）；
-    # 换东财快照接口（一次调用全 A+ETF+北交所，稳定性好一个量级）。列名优先、位置兜底。
-    fetcher = fetcher or (lambda: ak.stock_zh_a_spot_em())
-    df = fetcher()
-    has_named = hasattr(df, "columns") and "代码" in list(df.columns)
+    """全 A 代码表入库（交易所官方源；ST/ETF 打标不剔除——过滤归展示层）。
+
+    fetcher 参数仅供测试注入（签名 (url, referer) -> JSON）。
+    """
+    items = _fetch_list_exchange(fetch=fetcher)
+    if not items:
+        raise SystemExit("交易所官方源均未取到数据——检查网络/接口变更，勿退回 push2")
     now = datetime.now(TIMEZONE8).isoformat()
     n = 0
-    for _, row in df.iterrows():
-        code6 = (str(row["代码"]) if has_named else str(row.iloc[0])).zfill(6)
-        name = str(row["名称"]) if has_named else str(row.iloc[1])
+    for it in items:
+        code6, name = it["code6"], it["name"]
         conn.execute(
             "INSERT INTO instrument(symbol, code6, name, exchange, is_etf, is_st, list_status, seeded_at)"
             " VALUES(?,?,?,?,?,?,?,?)"
             " ON CONFLICT(symbol) DO UPDATE SET name=excluded.name, is_st=excluded.is_st,"
-            " seeded_at=excluded.seeded_at",
-            (_sym(code6), code6, name,
-             "SH" if code6.startswith(("6", "9", "5")) else ("BJ" if code6.startswith(("4", "8")) else "SZ"),
-             1 if ("ETF" in name or "基金" in name) and not code6.startswith(("6", "0", "3")) else 0,
+            " list_status=excluded.list_status, seeded_at=excluded.seeded_at",
+            (f"{code6}.{it['exchange']}", code6, name, it["exchange"],
+             1 if ("ETF" in name or "基金" in name) and code6.startswith("5") else 0,
              1 if ("ST" in name.upper() or name.startswith("*")) else 0,
-             "L", now))
+             "D" if it.get("delisted") else "L", now))
         n += 1
     conn.commit()
-    print(f"[seed-list] 入库/更新 {n} 只（含 ETF/北交所/ST 打标，不剔除）")
+    print(f"[seed-list] 入库/更新 {n} 只（SSE 主板+科创板 / SZSE A股；北交所本期未接=覆盖缺口；ST/ETF 打标不剔除）")
     return n
 
 
-def _fetch_daily(fetcher, code6: str, days: int):
-    """akshare 日线 → [(date, open, high, low, close, volume)]；None=源错误；[]=无数据。"""
+def _fetch_daily_em(fetcher, code6: str, days: int):
     start = (datetime.now(TIMEZONE8) - timedelta(days=int(days * 1.6))).strftime("%Y%m%d")
     end = datetime.now(TIMEZONE8).strftime("%Y%m%d")
     try:
@@ -116,13 +176,62 @@ def _fetch_daily(fetcher, code6: str, days: int):
     return out
 
 
+def _fetch_daily(fetcher, code6: str, days: int):
+    """日线源：默认 **sina**（SEED_DAILY_SOURCE=em 切回东财）。
+
+    换源背景：东财 push2/hist 系对本项目 IP 从未放行（2026-12-07 实案：np-weblist 快讯通、
+    push2 快照与 hist 不通）；sina 日线与 forward 的 sina 分钟线同系，全天已验证可用。
+    单位归一：sina 成交量=股，入库 ÷100 归一为手，与既有 akshare_daily（EM=手）同口径——
+    medvol20 等量能指标才不会出现 100 倍断层。
+    """
+    import akshare as ak
+    if __import__("os").environ.get("SEED_DAILY_SOURCE", "sina") == "em":
+        return _fetch_daily_em(fetcher, code6, days)
+    if code6.startswith(("4", "8")):
+        return []   # 北交所：sina 不覆盖，如实跳过（覆盖缺口在 seed-list 输出已标注）
+    start = (datetime.now(TIMEZONE8) - timedelta(days=int(days * 1.6))).strftime("%Y%m%d")
+    fn = getattr(ak, "stock_zh_a_hist_sina", None) or ak.stock_zh_a_daily  # 1.20.46 更名兼容
+    prefix = "sh" if code6.startswith(("6", "9", "5")) else "sz"
+    try:
+        try:
+            df = fn(symbol=f"{prefix}{code6}", start_date=start, adjust="")
+        except TypeError:   # 旧版无 start_date 参数
+            df = fn(symbol=f"{prefix}{code6}", adjust="")
+    except Exception:
+        return None
+    if df is None or len(df) == 0:
+        return []
+    cols = {str(c).lower(): i for i, c in enumerate(df.columns)}
+    def pick(*names, pos):
+        for nm in names:
+            if nm in cols:
+                return cols[nm]
+        return pos
+    i_d = pick("date", "日期", pos=0)
+    i_o = pick("open", "开盘", pos=1)
+    i_c = pick("close", "收盘", pos=2)
+    i_h = pick("high", "最高", pos=3)
+    i_l = pick("low", "最低", pos=4)
+    i_v = pick("volume", "成交量", pos=5)
+    out = []
+    for _, r in df.iterrows():
+        d = str(r.iloc[i_d])[:10]
+        try:
+            vol = int(float(r.iloc[i_v]) // 100)   # 股→手
+        except (TypeError, ValueError):
+            vol = 0
+        out.append((d, str(r.iloc[i_o]), str(r.iloc[i_h]), str(r.iloc[i_l]), str(r.iloc[i_c]), vol))
+    return out
+
+
 def backfill(conn: sqlite3.Connection, days: int = 120, limit: int = 0,
              symbols: str = "", max_runtime: float = 0,
              fetcher=None, interval: float = None) -> dict:
     """幂等日线回填。返回汇总；断点续跑靠 seed_progress。"""
-    import akshare as ak
-    fetcher = fetcher or (lambda c, s, e: ak.stock_zh_a_hist(
-        symbol=c, period="daily", start_date=s, end_date=e, adjust=""))
+    if fetcher is None and __import__("os").environ.get("SEED_DAILY_SOURCE", "sina") == "em":
+        import akshare as ak
+        fetcher = (lambda c, s, e: ak.stock_zh_a_hist(
+            symbol=c, period="daily", start_date=s, end_date=e, adjust=""))
     iv = interval if interval is not None else INTERVAL
     started = time.time()
     try:   # 核心表存在性守卫：播种不越权建表（生产库由 open_db 建）
