@@ -12,7 +12,9 @@ from typing import Optional
 from .db import utcnow
 
 STAGES = ("feature_ready", "setup", "trigger", "entry_plan", "proposal",
-          "risk", "order", "fill", "no_fill")
+          "risk", "order", "fill", "no_fill",
+          # v125：批处理治理 stage（as-of 门控/幂等/同票收敛）
+          "stale_trigger_skipped", "duplicate_batch_run", "duplicate_same_symbol")
 
 # 标准原因码（§8.6.6，可扩展但必须登记）
 NO_FILL_REASONS = (

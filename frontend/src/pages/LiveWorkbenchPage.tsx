@@ -301,12 +301,22 @@ export default function LiveWorkbenchPage() {
             ))}
           </section>}
           {intelTab === "issues" && <section>
-            <h3 className="text-base font-semibold mb-2">议题（跨日跟踪）</h3>
-            {(data.issues || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无论题（critical 解读卡到达后自动立项）</div>}
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-base font-semibold">议题（跨日跟踪）</h3>
+              <button onClick={() => {
+                const t = window.prompt("手动立项：议题标题");
+                if (t && t.trim()) assistantApi.liveCreateIssue({ title: t.trim() }).then(() => { setMsg("已立项：" + t.trim()); load(); });
+              }} className="text-xs px-2 py-1 rounded bg-[#6b5d43] text-white hover:bg-[#5a4d37]">➕ 手动立项</button>
+            </div>
+            {(data.issues || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无论题（position_risk 卡 / 同主题≥2 卡 / critical 自动立项，或点右上手动立项）</div>}
             {(data.issues || []).map((it: any) => (
               <article key={it.issue_id} className="mb-4 pb-4 border-b border-[#eee5d5]">
-                <div className="text-sm text-[#a2937c]">{it.week_bucket} · {it.status === "closed" ? "已结案" : "跟踪中"}</div>
+                <div className="text-sm text-[#a2937c]">{it.week_bucket} · {it.status === "monitoring" ? "跟踪中" : it.status === "resolved" ? "✅ 已结案" : it.status === "stale" ? "⌛ 无进展结案" : it.status}{it.calibration ? ` · 校准=${it.calibration.calibration}(${Math.round((it.calibration.hit_rate || 0) * 100)}%)` : ""}</div>
                 <h4 className="text-base font-semibold mt-1">{it.title}</h4>
+                {it.summary && <div className="mt-1 text-sm leading-6 bg-[#faf6ef] border border-[#eee5d5] rounded p-2">
+                  <span className="text-[#a2937c] text-xs">摘要 v{it.summary.version}{it.summary_versions > 1 ? `（共${it.summary_versions}版）` : ""}：</span>{it.summary.content}
+                  {it.summary.what_changed && <div className="text-xs text-[#8a7d63] mt-1">Δ {it.summary.what_changed}</div>}
+                </div>}
                 <div className="mt-1 space-y-0.5">
                   {(it.nodes || []).map((n: any, j: number) => (
                     <div key={j} className="text-sm">
@@ -315,6 +325,17 @@ export default function LiveWorkbenchPage() {
                     </div>
                   ))}
                 </div>
+                {(it.evidence || []).length > 0 && <div className="mt-2">
+                  <div className="text-xs text-[#a2937c] mb-1">证据队列（{it.evidence.length}）</div>
+                  <div className="max-h-40 overflow-y-auto space-y-1">
+                    {it.evidence.map((e: any, j: number) => (
+                      <div key={j} className="text-xs leading-5 border-l-2 border-[#d8cdb8] pl-2">
+                        <span className="text-[#a2937c]">{e.added_at}</span>{" "}{e.title}
+                        {e.node_name ? <span className="text-[#2e7d4f]"> →{e.node_name}</span> : ""}
+                      </div>
+                    ))}
+                  </div>
+                </div>}
               </article>
             ))}
           </section>}

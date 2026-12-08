@@ -16,6 +16,7 @@ import sys
 socket.setdefaulttimeout(15)   # v63：akshare/新浪连接级 hang 无超时也无异常，
                                  # 全局 TCP 兜底 15s；进程内其余网络操作均应有自身超时
 import time
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from ..config import load_config
 from ..db import open_db, utcnow
 from ..forward import ForwardRunner, real_bar_source
 from ..pipeline import ForwardLoop
+from ..candidate_reload import candidate_hot_reload
 
 
 def main() -> None:
@@ -74,6 +76,7 @@ def main() -> None:
 
     try:
         review = LiveReview(conn, analyzer, engine) if analyzer is not None else None
+        _reload_state = {"day": ""}
         while fr.state.running:
             now = utcnow()
             day = now[:10]
@@ -95,6 +98,9 @@ def main() -> None:
                         review.maybe_event_scan(now)  # v87：事件×候选碰撞扫描
                         review.maybe_triage(now)      # v97：影子分诊（MA_TRIAGE_LLM=1 开）
                     review.maybe_brief(now)
+                    review.maybe_issue_summaries(now)  # v117c-1：议题滚动摘要日刷
+                    review.maybe_preopen(now)   # v122：盘前整合 8:30 / 深研 9:00
+                    candidate_hot_reload(conn, symbols, _reload_state, now)  # v123：9:05 候选热加载
                 except Exception as exc:
                     print(f"[forward-live] live_review error: {exc}", file=sys.stderr)
             if fr.state.blocked:

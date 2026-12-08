@@ -1,6 +1,6 @@
-"""夜间筛选器（v93，2026-12-08）：全 A 日线候选生成——"agent 自选关注股"的水泵。
+"""夜间筛选器（v116，2026-12-08）：全 A 日线候选生成——"agent 自选关注股"的水泵。
 
-两段式（§4.5）：确定性初筛全市场 → top N 写核心表 candidate_list
+两段式（§4.5）：确定性初筛全市场 → top N 写核心表 candidate_list（v116：深研 prompt 富化+空deep可重研）
 （v5 原 schema：list_date/symbol/source/rank/note——note 存 JSON 含初筛原因与深研）；
 LLM 深研（deep_research）更新同行 note。候选≠订单：forward --include-candidates
 启动时把当日 nightly_screen 源候选并入行情池（重启换血）。
@@ -100,6 +100,45 @@ def screen(conn: sqlite3.Connection, day: str = None, top: int = TOP_N) -> dict:
     return {"day": day, **stats}
 
 
+def _intel_digest(conn: sqlite3.Connection, symbol: str, name: str,
+                  days: int = 7, limit: int = 8) -> list:
+    """确定性情报摘要（v116 建；v118 换 matcher 心脏）：近 N 日命中该标的的
+    解读卡（附源快讯标题）。只依赖已归档 event_card/discovery_item——可审计、
+    可冻结回放；不联网、不调用 LLM。词表=instrument.name+code6（别名扩展在
+    matcher.symbol_terms 内，消费方零改动）。无命中返回 []。"""
+    from . import matcher as _mt
+    since = (datetime.now(timezone(timedelta(hours=8)))
+             - timedelta(days=days)).strftime("%Y-%m-%d")
+    terms = _mt.symbol_terms(conn, symbol)
+    if name and name not in terms:
+        terms = sorted(set(terms + [name]), key=len, reverse=True)
+    if not terms:
+        return []
+    try:
+        rows = conn.execute(
+            "SELECT e.created_at, e.importance, e.theme, e.what, d.title"
+            " FROM event_card e JOIN discovery_item d ON d.discovery_id = e.discovery_id"
+            " WHERE e.created_at >= ? ORDER BY e.created_at DESC LIMIT ?",
+            (since, 200)).fetchall()
+    except sqlite3.Error:
+        return []   # v125-fix：老库/裸夹具无解读卡表——空情报降级，不炸深研
+    out = []
+    for r in rows:
+        text = f"{r['theme'] or ''} {r['title'] or ''} {r['what'] or ''}"
+        if not _mt.match(text, terms):
+            continue
+        out.append({
+            "ts": (r["created_at"] or "")[:16],
+            "importance": r["importance"] or "",
+            "theme": r["theme"] or "",
+            "title": r["title"] or "",
+            "what": (r["what"] or "")[:80],
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
 def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
                   limit: int = 20) -> dict:
     if day is None:
@@ -111,19 +150,65 @@ def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
         " WHERE list_date=? AND source=? ORDER BY rank LIMIT ?",
         (day, SRC, limit)).fetchall()
     done = failed = skipped = 0
+    intel_hits = 0
     for it in items:
         try:
             reasons = json.loads(it["note"] or "{}")
         except ValueError:
             reasons = {}
-        if "deep" in reasons:
+        # v116：空 deep（{}）视为未完成，允许重研；只有非空 deep 才跳过
+        if reasons.get("deep"):
             skipped += 1
             continue
+        name = reasons.get("name", "")
+        intel = _intel_digest(conn, it["symbol"], name)
+        intel_hits += len(intel)
+        intel_txt = "\n".join(
+            f"- [{x['ts']}] [{x['importance']}] {x['title']}：{x['what']}" for x in intel
+        ) or "（近7日库内无该标的相关快讯/解读卡）"
+        base_reasons = {k: v for k, v in reasons.items() if k != "deep"}
+        # v121：关联议题注入（开放议题按 symbol/情报文本匹配）+ 消费记录落库
+        # v125-fix：老库/裸夹具无议题与 digest 表——幂等建表，fail-soft 不炸深研
+        from . import issue_tracker as _it, premarket as _pm
+        _it.ensure_tables(conn)
+        _pm.ensure_tables(conn)
+        rel = _it.related_issues(conn, symbol=it["symbol"],
+                                 via_text=intel_txt)
+        # v122：盘前 digest 消费（8:30 整合、9:00 深研的共享原料）
+        from . import premarket as _pm
+        digest_lines = []
+        for t in _pm.digest_for(conn, it["symbol"], day):
+            watch = "；".join((t.get("watch") or [])[:3])
+            digest_lines.append(
+                f"- 【{t.get('theme','')}】{t.get('summary','')}"
+                f"{('｜盯：' + watch) if watch else ''}")
+        digest_txt = ("盘前主题整合（截止今日 8:30）：\n" + "\n".join(digest_lines) + "\n"
+                      if digest_lines else "")
+        issue_txt = ""
+        if rel:
+            lines = []
+            for ri in rel:
+                summ = _it.latest_summary(conn, ri["issue_id"])
+                states = _it._node_states(conn, ri["issue_id"])
+                v_no = summ["version"] if summ else None
+                body = (summ["content"][:150] if summ else "（尚无摘要）")
+                lines.append(f"- 《{ri['title']}》（节点：{states}）"
+                             f"摘要 v{v_no}：{body}")
+                _it.record_ref(conn, ri["issue_id"], v_no, "candidate_deep",
+                               f"{it['symbol']}:{day}", states)
+            issue_txt = ("相关议题（跨日跟踪，注意节点与失效条件）：\n"
+                         + "\n".join(lines) + "\n")
         try:
             prompt = (
-                f"你是卖方研究助理。标的：{it['symbol']}（当日初筛入选，rank {it['rank']}）。"
-                "基于你的公开知识输出 JSON：support(≤3)/against(≤3)/unknowns/"
-                "tomorrow_triggers(≤3)/invalidations(≤2)。不编造实时数据，不知道进 unknowns。")
+                f"你是卖方研究助理。标的：{name or it['symbol']}"
+                f"（{it['symbol']}），当日流动性初筛入选（rank {it['rank']}）。\n"
+                f"初筛入选原因：{json.dumps(base_reasons, ensure_ascii=False)}\n"
+                f"近7日相关资讯（系统已归档快讯/解读卡）：\n{intel_txt}\n"
+                + digest_txt + issue_txt +
+                "任务：结合上述材料与公开知识输出 JSON：support(≤3)/against(≤3)/"
+                "unknowns/tomorrow_triggers(≤3)/invalidations(≤2)。要求："
+                "论据必须具体（含主体/数字/事件名），禁止‘业绩稳健/值得关注’式"
+                "空泛套话；材料不足或无法核实的进 unknowns；禁止编造实时行情数据。")
             result = analyzer.analyze("candidate_deep", prompt, DEEP_SCHEMA)
         except Exception as exc:
             audit(conn, "candidate_deep_failed", actor="nightly_screen",
@@ -135,13 +220,16 @@ def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
             audit(conn, "candidate_deep_not_ok", actor="nightly_screen",
                   detail={"symbol": it["symbol"]})
             continue
-        reasons["deep"] = result.structured or {}
+        deep = result.structured or {}
+        deep["intel_n"] = len(intel)   # 审计：本次深研参考了几条库内资讯
+        reasons["deep"] = deep
         conn.execute(
             "UPDATE candidate_list SET note=? WHERE list_date=? AND symbol=? AND source=?",
             (json.dumps(reasons, ensure_ascii=False), day, it["symbol"], SRC))
         conn.commit()
         done += 1
-    summary = {"day": day, "deep_done": done, "failed": failed, "skipped": skipped}
+    summary = {"day": day, "deep_done": done, "failed": failed,
+               "skipped": skipped, "intel": intel_hits}
     audit(conn, "candidate_deep_research", actor="nightly_screen", detail=summary)
     return summary
 

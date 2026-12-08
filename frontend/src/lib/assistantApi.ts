@@ -71,6 +71,10 @@ export const assistantApi = {
     req<{ note_id: string }>("/live/notes", {
       method: "POST", body: JSON.stringify(body),
     }),
+  liveCreateIssue: (body: { title: string; seed_card_id?: string; symbol?: string }) =>
+    req<{ issue_id: string }>("/issues", {
+      method: "POST", body: JSON.stringify(body),
+    }),
   liveUnpin: (noteId: string) =>
     req<{ ok: boolean }>("/live/notes/unpin", {
       method: "POST", body: JSON.stringify({ note_id: noteId }),

@@ -34,6 +34,17 @@ class ForwardState:
     playbook_signals: int = 0
 
 
+def _next_day_of(gate, day: str):
+    """v125：下一交易日日期串 YYYY-MM-DD；取不到返回 None（valid_until 退回当日）。"""
+    try:
+        nxt = gate.next_session(day)
+    except Exception:
+        return None
+    if not nxt:
+        return None
+    return str(nxt[0] if isinstance(nxt, (tuple, list)) else nxt)[:10]
+
+
 class ForwardRunner:
     def __init__(self, conn: sqlite3.Connection, cfg: AssistantConfig,
                  engine: BrokerEngine, loop: ForwardLoop,
@@ -166,7 +177,17 @@ class ForwardRunner:
                     pb_agg[sym] = agg
         has_next = self.gate.next_session(day) is not None
         run_daily_strategies(self.conn, s_engines, pb_daily, pb_agg, day,
-                             Decimal("1") if has_next else None, "live")
+                             Decimal("1") if has_next else None, "live",
+                             next_day=_next_day_of(self.gate, day))
+        # v125 缺陷⑤：策略族订单 EOD 对账（no_fill 落库+清理，防僵尸单）
+        try:
+            from . import playbook_runner as _pr
+            for _sid, _eng in s_engines.items():
+                for _sym in pb_daily:
+                    _pr.record_fill_or_nofill(self.conn, day, _sym, _eng)
+        except Exception as _e:
+            audit(self.conn, "strategy_eod_reconcile_failed", actor="forward",
+                  detail={"error": str(_e)[:160]})
         eod_close_break_check(self.conn, s_engines, pb_daily, day,
                               Decimal("1") if has_next else None)
         from .scorecard import compute_scorecard, assert_gate, ScorecardError

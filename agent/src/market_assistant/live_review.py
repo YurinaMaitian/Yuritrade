@@ -51,6 +51,12 @@ BRIEF_SCHEMA = {
 }
 
 
+def _deep_slot() -> str:
+    """深研槽位开关（D7 预承诺）：night=15:10 随筛选器（默认）；preopen=8:30 盘前
+    整合 digest + 9:00 深研。变更走 env+重启。"""
+    return os.environ.get("MA_DEEP_RESEARCH_SLOT", "night")
+
+
 class LiveReview:
     def __init__(self, conn, analyzer, engine=None):
         self.conn = conn
@@ -258,6 +264,44 @@ class LiveReview:
                   detail={"slot": slot, "error": str(exc)[:160]})
             return {"hits": 0, "error": str(exc)[:100]}
 
+    def maybe_issue_summaries(self, now_iso: str):
+        """议题滚动摘要日刷（v117c-1）：21:00 槽批量刷新+结案检查；按日幂等。"""
+        slot = self._cst(now_iso)
+        if (int(slot[11:13]), int(slot[14:16])) != (21, 0):
+            return None
+        day = slot[:10]
+        try:
+            row = self.conn.execute(
+                "SELECT value_json FROM system_metric WHERE name='issue_summary_refresh_date'"
+            ).fetchone()
+            if row and (row[0] or "") == day:
+                return None
+        except sqlite3.Error:
+            pass
+        from . import issue_tracker as _it
+        out = _it.refresh_summaries(self.conn, self.analyzer)
+        closed = _it.close_check(self.conn)
+        out = {**out, **closed}
+        self.conn.execute(
+            "INSERT OR REPLACE INTO system_metric(name, at, value_json)"
+            " VALUES('issue_summary_refresh_date', ?, ?)", (now_iso, day))
+        self.conn.commit()
+        audit(self.conn, "issue_summary_refresh", actor="live_review",
+              detail={**out, "day": day})
+        return out
+
+    def maybe_preopen(self, now_iso: str):
+        """盘前架构（v122）：8:30 槽建 digest（幂等）；9:00 槽深研（仅 preopen 模式）。"""
+        slot = self._cst(now_iso)
+        hm = slot[11:16]
+        if hm == "08:30":
+            from . import premarket as _pm
+            return _pm.build_digest(self.conn, self.analyzer)
+        if hm == "09:00" and _deep_slot() == "preopen":
+            from . import nightly_screen as _ns
+            return _ns.deep_research(self.conn, self.analyzer)
+        return None
+
     def maybe_screen(self, now_iso: str):
         """v85：夜间筛选器——15:10 槽（EOD 批处理完成后）跑全市场初筛，写候选表。
         候选生效于下一次 forward 重启（--include-candidates 启动时并入行情池）。"""
@@ -294,6 +338,8 @@ class LiveReview:
         self._last_cards_slot = slot
         try:
             res = event_cards.sweep(self.conn, self.analyzer, now_iso=slot)
+            from . import issue_tracker as _it
+            _it.advance(self.conn)   # v117b：新卡→开放议题证据链+节点核对
         except Exception as exc:
             audit(self.conn, "event_cards_sweep_failed", actor="live_review",
                   detail={"slot": slot, "error": str(exc)[:160]})

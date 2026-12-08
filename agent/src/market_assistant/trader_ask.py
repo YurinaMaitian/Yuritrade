@@ -95,6 +95,22 @@ def ask(conn: sqlite3.Connection, analyzer, question: str, now_iso: Optional[str
         absorbed = _exp.absorb(conn, analyzer, question, as_of=now_iso or "")
     symbols = _mentioned_symbols(conn, question)
     evidence = _gather(conn, symbols)
+    # v124：关联议题证据（查账也能看到跨日上下文）+ 消费记录落 issue_ref
+    from . import issue_tracker as _it
+    issue_lines: list = []
+    for sym in symbols:
+        for ri in _it.related_issues(conn, symbol=sym, via_text=question):
+            summ = _it.latest_summary(conn, ri["issue_id"])
+            states = _it._node_states(conn, ri["issue_id"])
+            v_no = summ["version"] if summ else None
+            body = (summ["content"][:120] if summ else "（尚无摘要）")
+            line = (f"议题《{ri['title']}》（节点：{states}）"
+                    f"摘要 v{v_no}：{body}")
+            if line not in issue_lines:
+                issue_lines.append(line)
+            _it.record_ref(conn, ri["issue_id"], v_no, "user_query",
+                           f"ask:{question[:40]}", states)
+    evidence = evidence + issue_lines
     lines = "\n".join(f"E{i+1}. {e}" for i, e in enumerate(evidence)) or "（未检索到相关证据）"
     prompt = (
         "你是 Trader 的查账接口。用户提问：\"" + question[:300] + "\"\n"

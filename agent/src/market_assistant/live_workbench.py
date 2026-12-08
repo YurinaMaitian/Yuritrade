@@ -148,7 +148,7 @@ def hypotheses_feed(conn: sqlite3.Connection, limit: int = 10) -> list:
 
 
 def tracked_issues(conn: sqlite3.Connection, limit: int = 10) -> list:
-    """议题区：跨日事件树（tracked_issue + 节点达成状态）。"""
+    """议题区（v117c-2 四层卡数据）：头部=最新滚动摘要+版本号/节点轨/证据队列。"""
     try:
         conn.execute("SELECT 1 FROM tracked_issue LIMIT 1").fetchone()
     except sqlite3.Error:
@@ -159,11 +159,35 @@ def tracked_issues(conn: sqlite3.Connection, limit: int = 10) -> list:
     out = []
     for it in issues:
         nodes = conn.execute(
-            "SELECT definition, achieved_at FROM issue_node WHERE issue_id=?",
+            "SELECT definition, achieved_at, evidence_json FROM issue_node"
+            " WHERE issue_id=?", (it["issue_id"],)).fetchall()
+        summ = conn.execute(
+            "SELECT version, content, what_changed, evidence_up_to FROM issue_summary"
+            " WHERE issue_id=? ORDER BY version DESC LIMIT 1",
+            (it["issue_id"],)).fetchone()
+        versions_n = conn.execute(
+            "SELECT COUNT(*) n FROM issue_summary WHERE issue_id=?",
+            (it["issue_id"],)).fetchone()["n"]
+        ev_rows = conn.execute(
+            "SELECT ie.added_at, ie.node_name, di.title, di.discovery_id"
+            " FROM issue_evidence ie"
+            " LEFT JOIN discovery_item di ON di.discovery_id = ie.discovery_id"
+            " WHERE ie.issue_id=? ORDER BY ie.added_at DESC LIMIT 20",
             (it["issue_id"],)).fetchall()
+        cal = conn.execute(
+            "SELECT outcome, calibration, hit_rate FROM issue_calibration"
+            " WHERE issue_id=?", (it["issue_id"],)).fetchone()
         out.append({**dict(it), "created_at": _cst(it["created_at"]),
                     "nodes": [{"definition": n["definition"], "done": bool(n["achieved_at"])}
-                              for n in nodes]})
+                              for n in nodes],
+                    "summary": ({"version": summ["version"], "content": summ["content"],
+                                 "what_changed": summ["what_changed"]}
+                                if summ else None),
+                    "summary_versions": versions_n,
+                    "evidence": [{"added_at": _cst(e["added_at"]),
+                                  "node_name": e["node_name"], "title": e["title"]}
+                                 for e in ev_rows],
+                    "calibration": (dict(cal) if cal else None)})
     return out
 
 

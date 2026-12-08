@@ -654,6 +654,24 @@ def register_assistant_routes(
         finally:
             conn.close()
 
+    @router.post("/issues")
+    def create_issue(body: dict) -> dict:
+        """议题人工立项（v117a）：情报 Tab"➕立项"入口。
+        E8：actor=user 记人工立项，与 auto 对立，校准分同源。"""
+        from ..market_assistant import issue_tracker
+        conn = ma_db.open_db(db_file)
+        try:
+            title = (body.get("title") or "").strip()
+            if not title:
+                raise HTTPException(status_code=400, detail="title 必填")
+            iid = issue_tracker.create_issue(
+                conn, title, actor="user",
+                seed_card_id=body.get("seed_card_id"),
+                symbol=body.get("symbol"))
+            return {"issue_id": iid}
+        finally:
+            conn.close()
+
     @router.get("/live/chat")
     def live_chat(conversation: str = "general") -> dict:
         from ..market_assistant import live_workbench as lw

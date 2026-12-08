@@ -116,10 +116,31 @@ def _store_signal(conn, run_id, symbol, direction, strategy_id, reasoning):
     return sid
 
 
+def signal_trigger_date(strategy_id: str, sig) -> str:
+    """信号触发交易日（as-of 锚点）：突破=breakout_date，回撤=trigger_date。"""
+    if strategy_id == STRATEGY_BREAKOUT:
+        return sig.breakout_date
+    return getattr(sig, "trigger_date", "")
+
+
+def filter_asof(signals: list, day: str):
+    """as-of 门控：只放行触发日==本批交易日的信号。返回 (fresh, skipped_n)。
+    历史 trigger（63 天回填里的旧突破）属回放素材，不进实盘批。"""
+    fresh = [s for s in signals if signal_trigger_date(STRATEGY_BREAKOUT, s) == day
+             or signal_trigger_date(STRATEGY_PULLBACK, s) == day]
+    return fresh, len(signals) - len(fresh)
+
+
+def reason_text(strategy_id: str, sig) -> str:
+    """v125 幂等键：strategy@trigger_date#feature_hash 前 8 位。"""
+    return (f"{strategy_id} trigger @ {signal_trigger_date(strategy_id, sig)}"
+            f"#{sig.feature_hash[:8]}")
+
+
 def run_daily_strategies(conn: sqlite3.Connection,
                          engines: dict[str, BrokerEngine],
                          pb_daily: dict, pb_agg: dict, day: str,
-                         next_open: Optional[Decimal], run_id: str) -> dict:
+                         next_open: Optional[Decimal], run_id: str, next_day: str = None) -> dict:
     """日线策略收盘批处理：突破 + 回撤企稳（§8.7 各自周期，独立账户）。
 
     pb_daily/pb_agg 与 _playbook_day 同构（原始日线行 + 当日聚合行）。
@@ -141,13 +162,39 @@ def run_daily_strategies(conn: sqlite3.Connection,
         F.record_stage(conn, day, sym, STRATEGY_PULLBACK, "feature_ready")
         scans = ((STRATEGY_BREAKOUT, brk.scan(hist, sym)),
                  (STRATEGY_PULLBACK, plb.scan(hist, sym)))
+        for _sid, _sigs in scans:
+            _n = sum(1 for _s in _sigs
+                     if signal_trigger_date(_sid, _s) != day)
+            for _ in range(_n):
+                F.record_stage(conn, day, sym, _sid, "stale_trigger_skipped")
+        seen_syms: set = set()
         for strategy_id, signals in scans:
+            n_skip = 0
             for sig in signals:
+                tdate = signal_trigger_date(strategy_id, sig)
+                if tdate != day:
+                    # v125 as-of 门控：历史 trigger 属回放素材，不进实盘批
+                    n_skip += 1
+                    continue
+                reason = reason_text(strategy_id, sig)
+                # 注意：_store_signal 落库时会在 reason 前加 "[strategy_id] " 前缀，
+                # 查重必须带前缀，否则永远查不到（v125 沙箱追踪实案）
+                dup = conn.execute(
+                    "SELECT signal_id FROM signal WHERE run_id=? AND symbol=?"
+                    " AND reasoning=?", (run_id, sym, f"[{strategy_id}] {reason}")).fetchone()
+                if dup:
+                    # v125 幂等：批处理重跑（重启补跑等）不再重复出信号/单
+                    F.record_stage(conn, day, sym, strategy_id,
+                                   "duplicate_batch_run")
+                    continue
+                if sym in seen_syms:
+                    # v125 同票收敛：每策略每日每票至多一个 setup
+                    F.record_stage(conn, day, sym, strategy_id,
+                                   "duplicate_same_symbol")
+                    continue
+                seen_syms.add(sym)
                 out[strategy_id]["signals"] += 1
                 direction = 1
-                reason = (f"{strategy_id} trigger @ {sig.breakout_date}"
-                          if strategy_id == STRATEGY_BREAKOUT
-                          else f"{strategy_id} trigger @ {sig.trigger_date}")
                 signal_id = _store_signal(conn, run_id, sym, direction,
                                           strategy_id, reason)
                 F.record_stage(conn, day, sym, strategy_id, "trigger",
@@ -158,7 +205,9 @@ def run_daily_strategies(conn: sqlite3.Connection,
                     symbol=sym, side="buy",
                     zone_lower=sig.zone_lower, zone_upper=sig.zone_upper,
                     invalidation=sig.invalidation,
-                    valid_until=f"{day}T23:59:59+08:00",
+                    # v125：次日收盘前有效（next_open 挂单次日盘中执行；旧值出生即过期）
+                    valid_until=f"{next_day or day}T23:59:59+08:00",
+                    order_ttl_minutes=1140,  # v125：next_open 执行窗
                     feature_snapshot_hash=sig.feature_hash,
                     config_hash=sig.config_hash)
                 F.record_stage(conn, day, sym, strategy_id, "entry_plan",
@@ -168,7 +217,8 @@ def run_daily_strategies(conn: sqlite3.Connection,
                     playbook_id=strategy_id, playbook_version=sig.config_hash,
                     symbol=sym, side="buy", zone_lower=sig.zone_lower,
                     zone_upper=sig.zone_upper, invalidation=sig.invalidation,
-                    valid_until=f"{day}T23:59:59+08:00", order_ttl_minutes=15,
+                    valid_until=f"{next_day or day}T23:59:59+08:00",
+                    order_ttl_minutes=1140,  # v125：next_open 执行窗（信号日15:00→次日10:00）
                     max_chase_pct=Decimal("0.002"),
                     feature_snapshot_hash=sig.feature_hash,
                     config_hash=sig.config_hash)
