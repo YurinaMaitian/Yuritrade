@@ -352,7 +352,13 @@ def advisor_candidates(conn: sqlite3.Connection, limit: int = 20) -> list:
             except ValueError:
                 reasons = {}
             deep = reasons.get("deep") or {}
-            trig = (deep.get("tomorrow_triggers") or [None])[0]
+            _tr = (deep.get("tomorrow_triggers") or [None])[0]
+            # v128：老脏数据里可能是对象（deepseek 的 {condition,meaning}）——压成字符串防 React #31
+            if isinstance(_tr, dict):
+                trig = next((str(_tr[k]) for k in ("condition", "meaning", "title")
+                             if _tr.get(k)), json.dumps(_tr, ensure_ascii=False))
+            else:
+                trig = _tr
             out.append({"night": day, "symbol": r["symbol"], "name": reasons.get("name") or "",
                         "rank": r["rank"], "grade": None, "tier": f"候选#{r['rank']}",
                         "action": trig,

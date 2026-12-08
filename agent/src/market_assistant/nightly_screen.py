@@ -100,6 +100,19 @@ def screen(conn: sqlite3.Connection, day: str = None, top: int = TOP_N) -> dict:
     return {"day": day, **stats}
 
 
+def _norm_item(x) -> str:
+    """v128：模型（如 deepseek）会把列表项输出成对象（如触发条件给
+    {condition, meaning}）——入库前统一压成字符串，防前端 React #31。"""
+    if isinstance(x, str):
+        return x
+    if isinstance(x, dict):
+        for k in ("condition", "meaning", "title", "trigger", "text", "point"):
+            if x.get(k):
+                return str(x[k])
+        return json.dumps(x, ensure_ascii=False)
+    return str(x)
+
+
 def _intel_digest(conn: sqlite3.Connection, symbol: str, name: str,
                   days: int = 7, limit: int = 8) -> list:
     """确定性情报摘要（v116 建；v118 换 matcher 心脏）：近 N 日命中该标的的
@@ -221,6 +234,9 @@ def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
                   detail={"symbol": it["symbol"]})
             continue
         deep = result.structured or {}
+        for _k in ("support", "against", "unknowns", "tomorrow_triggers", "invalidations"):
+            if isinstance(deep.get(_k), list):
+                deep[_k] = [_norm_item(x) for x in deep[_k]]
         deep["intel_n"] = len(intel)   # 审计：本次深研参考了几条库内资讯
         reasons["deep"] = deep
         conn.execute(
