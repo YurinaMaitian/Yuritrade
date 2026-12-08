@@ -61,7 +61,9 @@ def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]
     # 000823 事故夜实案：.env 只设 CHEAP_WORKER_MODEL，legacy CHEAP_MODEL 未设，
     # 19 次深研在 HTTP 之前被毙，provider dashboard 无痕）
     _FALLBACK_ENV = {"CHEAP_MODEL": "CHEAP_WORKER_MODEL",
-                     "STRONG_MODEL": "REVIEWER_STRONG_MODEL"}
+                     "STRONG_MODEL": "REVIEWER_STRONG_MODEL",
+                     # v129：候选深研独立角色，未配置时落回 cheap 链
+                     "CANDIDATE_ANALYST_MODEL": "CHEAP_WORKER_MODEL"}
 
     def call(model_env: str, prompt: str, max_tokens: int) -> tuple[dict, Decimal]:
         model = os.environ.get(model_env)

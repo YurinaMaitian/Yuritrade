@@ -353,10 +353,14 @@ def advisor_candidates(conn: sqlite3.Connection, limit: int = 20) -> list:
                 reasons = {}
             deep = reasons.get("deep") or {}
             _tr = (deep.get("tomorrow_triggers") or [None])[0]
-            # v128：老脏数据里可能是对象（deepseek 的 {condition,meaning}）——压成字符串防 React #31
+            # v128/v128.1：老脏数据里可能是对象（deepseek 的 {condition,meaning}/
+            # {text}/{trigger,watch} 等形态）——键表与 nightly._norm_item 对齐，
+            # 多键拼接，压成字符串防 React #31
             if isinstance(_tr, dict):
-                trig = next((str(_tr[k]) for k in ("condition", "meaning", "title")
-                             if _tr.get(k)), json.dumps(_tr, ensure_ascii=False))
+                _vals = [str(_tr[k]) for k in ("condition", "trigger", "text",
+                                                "meaning", "watch", "title", "point")
+                         if _tr.get(k)]
+                trig = "；".join(_vals) if _vals else json.dumps(_tr, ensure_ascii=False)
             else:
                 trig = _tr
             out.append({"night": day, "symbol": r["symbol"], "name": reasons.get("name") or "",

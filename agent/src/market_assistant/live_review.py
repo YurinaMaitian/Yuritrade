@@ -290,6 +290,14 @@ class LiveReview:
               detail={**out, "day": day})
         return out
 
+    def _deep_analyzer(self):
+        """候选深研专用分析器（v129）：独立角色 CANDIDATE_ANALYST_MODEL——深研决定
+        明天研究哪 20 只，质量不值得托付免费档；cheap 继续管卡片/简报/摘要。"""
+        from .llm.analyzer import Analyzer
+        from .llm.client import openai_compatible_client
+        return Analyzer(self.conn, call_llm=openai_compatible_client(),
+                        model_env="CANDIDATE_ANALYST_MODEL")
+
     def maybe_preopen(self, now_iso: str):
         """盘前架构（v122）：8:30 槽建 digest（幂等）；9:00 槽深研（仅 preopen 模式）。"""
         slot = self._cst(now_iso)
@@ -299,7 +307,7 @@ class LiveReview:
             return _pm.build_digest(self.conn, self.analyzer)
         if hm == "09:00" and _deep_slot() == "preopen":
             from . import nightly_screen as _ns
-            return _ns.deep_research(self.conn, self.analyzer)
+            return _ns.deep_research(self.conn, self._deep_analyzer())
         return None
 
     def maybe_screen(self, now_iso: str):
@@ -315,7 +323,7 @@ class LiveReview:
         if res.get("picked"):
             try:
                 res["deep"] = nightly_screen.deep_research(
-                    self.conn, self.analyzer, res["day"],
+                    self.conn, self._deep_analyzer(), res["day"],
                     limit=int(os.environ.get("MA_SCREEN_DEEP", "20")))
                 try:
                     from . import issue_tracker

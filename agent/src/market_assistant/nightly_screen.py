@@ -100,6 +100,52 @@ def screen(conn: sqlite3.Connection, day: str = None, top: int = TOP_N) -> dict:
     return {"day": day, **stats}
 
 
+def _tech_summary(conn: sqlite3.Connection, symbol: str) -> str:
+    """近20交易日技术摘要（v129，确定性计算——技术面组装不靠 LLM 编数字）：
+    区间涨跌/最新收盘/MA20偏离/量比/日均振幅/5日高低/5日动量，单行文本进深研 prompt。"""
+    try:
+        rows = conn.execute(
+            "SELECT bar_end_ts, high, low, close, volume FROM minute_bar"
+            " WHERE symbol=? AND is_final=1 ORDER BY bar_end_ts DESC LIMIT 6000",
+            (symbol,)).fetchall()
+    except sqlite3.Error:
+        return ""
+    days: dict = {}
+    for r in rows:  # DESC：当天首行=最后一根 bar（close 正确），高低量需累计
+        d = (r["bar_end_ts"] or "")[:10]
+        try:
+            h, l, c, v = float(r["high"]), float(r["low"]), float(r["close"]), int(r["volume"])
+        except (TypeError, ValueError):
+            continue
+        if d not in days:
+            days[d] = {"close": c, "high": h, "low": l, "vol": v}
+        else:
+            days[d]["high"] = max(days[d]["high"], h)
+            days[d]["low"] = min(days[d]["low"], l)
+            days[d]["vol"] += v
+    seq = sorted(days.items())
+    closes = [v["close"] for _, v in seq]
+    vols = [v["vol"] for _, v in seq]
+    n = len(closes)
+    if n < 5:
+        return f"近{n}日数据不足（技术面摘要需≥5日）"
+    last = closes[-1]
+    w = min(20, n)
+    ma20 = sum(closes[-w:]) / w
+    vol_ma = sum(vols[-w:]) / w
+    base = closes[-min(21, n)]
+    chg = (last / base - 1) * 100 if base else 0.0
+    dev = (last / ma20 - 1) * 100 if ma20 else 0.0
+    rvol = vols[-1] / vol_ma if vol_ma else 0.0
+    atr = (sum(v["high"] - v["low"] for _, v in seq[-min(14, n):])
+           / min(14, n) / last * 100) if last else 0.0
+    h5 = max(v["high"] for _, v in seq[-5:])
+    l5 = min(v["low"] for _, v in seq[-5:])
+    m5 = (last / closes[-6] - 1) * 100 if n >= 6 and closes[-6] else 0.0
+    return (f"近{w}日：区间{chg:+.1f}%｜收盘{last:.2f}｜MA20偏离{dev:+.1f}%｜"
+            f"量比{rvol:.2f}｜日均振幅{atr:.1f}%｜5日高{h5:.2f}/低{l5:.2f}｜5日动量{m5:+.1f}%")
+
+
 def _norm_item(x) -> str:
     """v128：模型（如 deepseek）会把列表项输出成对象（如触发条件给
     {condition, meaning}）——入库前统一压成字符串，防前端 React #31。"""
@@ -216,6 +262,7 @@ def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
                 f"你是卖方研究助理。标的：{name or it['symbol']}"
                 f"（{it['symbol']}），当日流动性初筛入选（rank {it['rank']}）。\n"
                 f"初筛入选原因：{json.dumps(base_reasons, ensure_ascii=False)}\n"
+                f"近20日技术摘要（确定性计算，非模型推测）：{_tech_summary(conn, it['symbol'])}\n"
                 f"近7日相关资讯（系统已归档快讯/解读卡）：\n{intel_txt}\n"
                 + digest_txt + issue_txt +
                 "任务：结合上述材料与公开知识输出 JSON：support(≤3)/against(≤3)/"
