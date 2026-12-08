@@ -20,7 +20,9 @@ from .db import utcnow
 
 WAKE_REASONS = ("NEW_EVENT_VERSION", "SETUP_FORMED", "ENTRY_ZONE_TOUCHED",
                 "SUPPORT_BROKEN", "VOLUME_ANOMALY", "POSITION_RISK",
-                "ORDER_EXPIRING", "PERIODIC_REVIEW", "NO_CHANGE")
+                "ORDER_EXPIRING", "PERIODIC_REVIEW", "NO_CHANGE",
+                # v87 扩展（拍板允许新增唤醒源）：消息×候选碰撞 / 用户直接提问
+                "EVENT_CANDIDATE_HIT", "USER_QUERY")
 
 
 @dataclass

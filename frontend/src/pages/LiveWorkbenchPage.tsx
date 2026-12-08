@@ -141,6 +141,10 @@ export default function LiveWorkbenchPage() {
   const [note, setNote] = useState("");
   const [watchSym, setWatchSym] = useState("");
   const [showReset, setShowReset] = useState(false);
+  const [askQ, setAskQ] = useState("");
+  const [askAns, setAskAns] = useState("");
+  const [askEv, setAskEv] = useState<string[]>([]);
+  const [askBusy, setAskBusy] = useState(false);
   const [resetReason, setResetReason] = useState("");
   const [resetCash, setResetCash] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -247,6 +251,18 @@ export default function LiveWorkbenchPage() {
                 {c.why && <p className="text-sm leading-6 text-[#8a6a1f] mt-1">影响：{c.why}</p>}
                 {c.watch && <p className="text-sm leading-6 text-[#5a7d4a] mt-1">盯：{c.watch}</p>}
               </article>
+            ))}
+          </section>
+          <section>
+            <h3 className="text-base font-semibold mb-2">信号（消息×候选碰撞）</h3>
+            {(data.signals || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无信号</div>}
+            {(data.signals || []).map((sg: any) => (
+              <div key={sg.signal_id} className="text-sm leading-6 py-1.5 border-b border-[#f5efe3]">
+                <span className="text-[#8a2f2f] font-medium">{sg.importance}</span>{" "}
+                <span className="font-medium">{sg.symbol}</span>
+                <span className="text-[#a2937c]">（候选#{sg.candidate_rank}）</span>{" "}
+                {sg.title}
+              </div>
             ))}
           </section>
           <section>
@@ -589,8 +605,8 @@ export default function LiveWorkbenchPage() {
       {tab === "picks" && (
         <div className={card}>
           <div className="flex items-baseline justify-between">
-            <strong>它看好的（每晚 nightly 自动筛选 + composer 分档）</strong>
-            <span className="text-[13px] text-[#a2937c]">等级 A=两中枢趋势背驰 / B=单中枢或盘背 / C=未完成结构</span>
+            <strong>它看好的</strong>
+            <span className="text-[13px] text-[#a2937c]">每晚 15:10 全市场筛选（流动性/均线）+ LLM 深研；红=反对证据多，绿=支持多</span>
           </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-[12px] min-w-[640px]">
@@ -604,14 +620,43 @@ export default function LiveWorkbenchPage() {
                 {data.candidates?.map((c: any, i: number) => (
                   <tr key={i} className="border-t border-[#e8dcc8]">
                     <td className="py-1.5">{c.night}</td>
-                    <td className="font-medium">{c.symbol ?? "—"}</td>
+                    <td className="font-medium">{c.symbol ?? "—"}<span className="text-[#a2937c]"> {c.name}</span></td>
                     <td>{c.grade ?? "—"}</td>
-                    <td><span className={c.tier === "推荐" ? "text-[#2e7d4f] font-bold" : "text-[#8a6a1f]"}>{c.tier}</span></td>
-                    <td className="text-[#a2937c]">{c.action === "density_uplift" ? "政策升档" : "—"}</td>
+                    <td><span className={String(c.tier).startsWith("候选") ? "text-[#2e7d4f] font-bold" : "text-[#8a6a1f]"}>{c.tier}</span></td>
+                    <td>
+                      {c.support_n != null ? (
+                        <span>支持{c.support_n}/反对{c.against_n}</span>
+                      ) : "—"}
+                      {c.action ? <div className="text-[#8a6a1f]">{c.action}</div> : null}
+                    </td>
                   </tr>))}
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* ===== 问 Trader（查账，v84 USER_QUERY）===== */}
+      {tab === "overview" && (
+        <div className="mt-4 rounded-xl border border-[#e8dcc8] bg-[#fffdf5] p-4">
+          <strong className="text-base">问 Trader（查账）</strong>
+          <div className="mt-2 flex gap-2">
+            <input value={askQ} onChange={(e) => setAskQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") askTrader(); }}
+              placeholder="例：为什么选 600176 进候选？/ 巨石今天的回购公告怎么看？"
+              className="flex-1 rounded border border-[#e8dcc8] bg-transparent px-2 py-1.5 text-sm" />
+            <button onClick={askTrader} disabled={askBusy || !askQ.trim()}
+              className="rounded bg-[#6b5d43] px-3 py-1.5 text-sm text-white disabled:opacity-40">
+              {askBusy ? "查账中…" : "提问"}
+            </button>
+          </div>
+          {askAns && <div className="mt-3 text-sm leading-6 whitespace-pre-wrap border-t border-[#eee5d5] pt-2">{askAns}</div>}
+          {askEv.length > 0 && (
+            <div className="mt-2 text-[12px] text-[#a2937c] space-y-0.5">
+              <div>引用证据：</div>
+              {askEv.slice(0, 5).map((e, i) => <div key={i}>E{i + 1}. {e}</div>)}
+            </div>
+          )}
         </div>
       )}
 
@@ -646,6 +691,20 @@ function cashNote(paper: any) {
 
 
 /** 盘中/盘后交流（v42）：底部全宽对话面板，关联当时可见上下文。 */
+const askTrader = async () => {
+    setAskBusy(true);
+    setAskAns("");
+    try {
+      const r = await assistantApi.traderAsk(askQ.trim());
+      setAskAns(r.answer || (r as any).error || "（无回答）");
+      setAskEv(r.evidence || []);
+    } catch (e: any) {
+      setAskAns("查账失败：" + String(e?.message || e));
+    } finally {
+      setAskBusy(false);
+    }
+  };
+
 function ChatPanel() {
   const [msgs, setMsgs] = useState<any[]>([]);
   const [input, setInput] = useState("");

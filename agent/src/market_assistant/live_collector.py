@@ -54,6 +54,9 @@ class LiveCollector:
         self.sleep = sleep
         self._stop = False
         self.stats = LiveStats()
+        # v89：cninfo 证券列表中不存在的标的（ETF/北交所等）静默跳过——
+        # 此前每 tick 抛 RuntimeError → 每 7 秒一条降级审计刷屏（515880 实案）
+        self._cninfo_skip: set[str] = set()
 
     def stop(self) -> None:
         self._stop = True
@@ -61,14 +64,23 @@ class LiveCollector:
     def tick(self, symbol6: str, column: str, start_date: str) -> int:
         """单轮采集单个标的：返回本标的新文档数。fetcher 注入用于测试。"""
         src_id = f"cninfo_{column}"
+        if symbol6 in self._cninfo_skip:
+            return 0   # v89：已知不存在于 cninfo 证券列表（ETF 等），静默跳过
         try:
             anns = cn.fetch_announcements(symbol6, start_date, utcnow()[:10],
                                           column=column, fetcher=self._fetcher)
             self.stats.polls += 1
         except Exception as exc:
             self.stats.errors += 1
-            _safe_audit(self.conn, "live_poll_failed", actor="live",
-                        detail={"symbol": symbol6, "error": str(exc)[:200]})
+            if "证券列表中找不到" in str(exc):
+                # v89：源端确认该标的无公告列表（ETF/北交所）——收录静默跳过集，
+                # 一次性审计说明原因，此后零噪音
+                self._cninfo_skip.add(symbol6)
+                _safe_audit(self.conn, "cninfo_skip_symbol", actor="live",
+                            detail={"symbol": symbol6, "reason": str(exc)[:120]})
+            else:
+                _safe_audit(self.conn, "live_poll_failed", actor="live",
+                            detail={"symbol": symbol6, "error": str(exc)[:200]})
             return 0
         new = 0
         for a in anns:

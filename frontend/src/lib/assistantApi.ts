@@ -54,6 +54,9 @@ export const assistantApi = {
     req<any>(`/live/chart?symbol=${encodeURIComponent(symbol)}&account=${encodeURIComponent(account)}`),
   liveChat: (conversation: string = "general") =>
     req<{ messages: any[] }>(`/live/chat?conversation=${encodeURIComponent(conversation)}`),
+  traderAsk: (question: string) =>
+    req<{ answer: string; evidence: string[]; symbols: string[]; uncertainties?: string[] }>(
+      "/live/trader-ask", { method: "POST", body: JSON.stringify({ question }) }),
   liveChatSend: (body: { message: string; conversation?: string; decision_id?: string }) =>
     req<{ msg_id: string; response: string; status: string }>("/live/chat", {
       method: "POST", body: JSON.stringify(body),

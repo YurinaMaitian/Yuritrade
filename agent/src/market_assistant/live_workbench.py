@@ -123,6 +123,18 @@ def files_list(conn: sqlite3.Connection, limit: int = 20) -> list:
     return [dict(r) for r in rows]
 
 
+def event_signals(conn: sqlite3.Connection, limit: int = 15) -> list:
+    """情报 Tab"信号"区：event_signal 待处理碰撞（消息×候选）。"""
+    try:
+        conn.execute("SELECT 1 FROM event_signal LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return []
+    rows = conn.execute(
+        "SELECT signal_id, day, symbol, title, importance, candidate_rank, status"
+        " FROM event_signal ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def recent_cards(conn: sqlite3.Connection, limit: int = 20) -> list:
     """首页"重要事件及证据"区块数据源：解读卡 + 源快讯标题，时间转 +08:00。"""
     from . import event_cards as _ec
@@ -254,7 +266,32 @@ def trader_thoughts(conn: sqlite3.Connection, limit: int = 15) -> list:
     return out
 
 def advisor_candidates(conn: sqlite3.Connection, limit: int = 20) -> list:
-    """它看好的：advisor_tiering 最近批次的推荐/观察分档。"""
+    """它看好的：v90 起优先夜间筛选器成果（candidate_list + 深研触发条件），
+    无新清单时回退 advisor_tiering（旧投顾分层，兼容只读）。"""
+    try:
+        day = conn.execute(
+            "SELECT MAX(list_date) FROM candidate_list WHERE source='nightly_screen'").fetchone()[0]
+    except sqlite3.Error:
+        day = None
+    if day:
+        out = []
+        for r in conn.execute(
+                "SELECT symbol, rank, note FROM candidate_list"
+                " WHERE list_date=? AND source='nightly_screen' ORDER BY rank LIMIT ?",
+                (day, limit)):
+            try:
+                reasons = json.loads(r["note"] or "{}")
+            except ValueError:
+                reasons = {}
+            deep = reasons.get("deep") or {}
+            trig = (deep.get("tomorrow_triggers") or [None])[0]
+            out.append({"night": day, "symbol": r["symbol"], "name": reasons.get("name") or "",
+                        "rank": r["rank"], "grade": None, "tier": f"候选#{r['rank']}",
+                        "action": trig,
+                        "support_n": len(deep.get("support") or []),
+                        "against_n": len(deep.get("against") or [])})
+        if out:
+            return out
     rows = conn.execute(
         "SELECT night_id, candidate_json, tier, policy_action FROM advisor_tiering"
         " WHERE tier != '回避' ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
@@ -488,11 +525,28 @@ def trader_activity(conn: sqlite3.Connection, limit: int = 20) -> dict:
     # "本时段无实质变化"（拍板修正：显示成 Trader 回复是产品误导）
     def _kind(row):
         return "scheduler" if row["wake_reason"] == "NO_CHANGE" else "trader"
+    # v91 决策流水补齐：decision_validity 尚无写入方（v72 订单侧未建）——
+    # 从审计源 UNION 真实行为留痕（否决/查账/唤醒/碰撞），字段对齐前端渲染
+    try:
+        for r in conn.execute(
+                "SELECT at, action, detail_json FROM audit_log"
+                " WHERE action IN ('trader_veto','user_query','event_card_wake',"
+                " 'cards_injected','event_candidate_hit')"
+                " ORDER BY at DESC LIMIT 10"):
+            decisions.append({"decision_id": None, "status": r["action"],
+                              "as_of": _cst(r["at"]), "valid_until": None,
+                              "created_at": _cst(r["at"]),
+                              "detail": (r["detail_json"] or "")[:100]})
+    except sqlite3.Error:
+        pass
+    decisions.sort(key=lambda d: d.get("created_at") or "", reverse=True)
+    decisions = decisions[:15]
     return {"wakes": [{**dict(r), "bar_ts": _cst(r["bar_ts"]),
                        "created_at": _cst(r["created_at"]),
                        "kind": _kind(r)} for r in wakes],
-            "decisions": [{**dict(r), "as_of": _cst(r["as_of"]),
-                           "valid_until": _cst(r["valid_until"])} for r in decisions]}
+            "decisions": [{**dict(r), "as_of": _cst(r["as_of"]) if r.get("as_of") else None,
+                           "valid_until": _cst(r["valid_until"]) if r.get("valid_until") else None}
+                          for r in decisions]}
 
 
 def _now() -> str:

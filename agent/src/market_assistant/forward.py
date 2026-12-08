@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Callable, Optional
@@ -264,12 +265,19 @@ def real_bar_source(symbols: list[str],
 
     fetcher = minute_fetcher or _fetch
 
+    _cache: dict[str, tuple] = {}   # v89：12s TTL——分钟 bar 本就 1min 级，3s 重拉全量历史是纯浪费带宽
+
     def source() -> dict[str, Bar]:
         out: dict[str, Bar] = {}
         for s6 in symbols:
             sym = s6 + (".SH" if s6[0] in ("6", "5") else ".SZ")
             try:
-                df = fetcher(s6)
+                ent = _cache.get(s6)
+                if ent and time.time() - ent[0] < 12:
+                    df = ent[1]
+                else:
+                    df = fetcher(s6)
+                    _cache[s6] = (time.time(), df)
                 if df is None or len(df) == 0:
                     continue
                 cols = {c.lower(): c for c in df.columns}

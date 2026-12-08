@@ -99,3 +99,56 @@ def record_filter_stats(conn: sqlite3.Connection, adapter_id: str, route_id: str
         "INSERT INTO filter_stats(at, adapter_id, route_id, fetched, dropped_blocked,"
         " dropped_allowlist, saved) VALUES(?,?,?,?,?,?,?)",
         (at, adapter_id, route_id, fetched, dropped_blocked, dropped_allowlist, saved))
+
+LLM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "importance": {"enum": ["low", "medium", "high", "critical"]},
+        "relevance": {"type": ["number", "null"]},
+        "relevance_reason": {"type": ["string", "null"]},
+        "actionability": {"enum": ["none", "watch", "trader_review", "position_risk"]},
+        "fact_status": {"enum": ["official", "unverified", "disputed"]},
+    },
+    "required": ["importance", "actionability", "fact_status"],
+}
+
+
+def fill_llm(conn, analyzer, item: dict) -> Optional[dict]:
+    """v97 影子分诊：LLM 判定 importance/actionability/fact_status（deterministic_v70
+    的 source_tier/urgency/deep_read 保留）；与确定性版分歧计数审计——
+    影子期并存，A/B 对照达标前不切换下游消费。"""
+    prompt = (
+        "你是消息分诊员。对这条快讯判定并仅输出 JSON："
+        "importance(low/medium/high/critical：事件量级与政策级别，勿因题材热门虚高)、"
+        "relevance(0-1 与A股投资者的相关度或 null)、relevance_reason、"
+        "actionability(none/watch/trader_review/position_risk)、"
+        "fact_status(official/unverified/disputed)。\n快讯：" + str(item.get("title") or "")[:300])
+    try:
+        result = analyzer.analyze("triage_llm", prompt, LLM_SCHEMA)
+    except Exception:
+        return None
+    if not getattr(result, "ok", False):
+        return None
+    out = result.structured or {}
+    try:
+        det = json.loads(item.get("triage") or "{}")
+    except ValueError:
+        det = {}
+    if not det.get("source_tier"):   # v97.1：空 triage 先跑确定性版拿底字段
+        det = fill(conn, item)
+    merged = dict(det)
+    merged.update({k: out.get(k) for k in
+                   ("importance", "relevance", "relevance_reason",
+                    "actionability", "fact_status") if k in out})
+    merged["triage_version"] = "llm_v1_shadow"
+    merged["det_importance"] = det.get("importance")
+    if out.get("importance") != det.get("importance"):
+        try:
+            from .db import audit
+            audit(conn, "triage_disagreement", actor="triage",
+                  detail={"title": str(item.get("title") or "")[:80],
+                          "llm": out.get("importance"), "det": det.get("importance")})
+        except Exception:
+            pass
+    return merged
+

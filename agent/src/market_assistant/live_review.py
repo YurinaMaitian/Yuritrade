@@ -11,6 +11,7 @@
 槽位与幂等由本模块自理。
 """
 from __future__ import annotations
+import json
 
 import os
 
@@ -214,6 +215,74 @@ class LiveReview:
         self._last_pkg_day = day
         from . import reviews_daily
         return reviews_daily.build_review_package(self.conn, self.analyzer, day=day)
+
+    def maybe_triage(self, now_iso: str) -> dict:
+        """v97 影子分诊：每槽给近期未 LLM 分诊的条目补 triage_llm（预算
+        MA_TRIAGE_LLM_PER_SLOT 默认 10），确定性版保留在 det_* 字段供 A/B 对照。"""
+        if os.environ.get("MA_TRIAGE_LLM", "0") not in ("1", "true"):
+            return {"skipped": "off"}
+        slot = self._cst(now_iso)
+        from . import triage as _triage
+        _triage.ensure_columns(self.conn)
+        budget = int(os.environ.get("MA_TRIAGE_LLM_PER_SLOT", "10"))
+        rows = self.conn.execute(
+            "SELECT discovery_id, title, adapter_id, fact_status, triage FROM discovery_item"
+            " WHERE adapter_id IN ('l2_flash','dailyhot')"
+            " AND (triage IS NULL OR json_extract(triage,'$.triage_version')='deterministic_v70')"
+            " ORDER BY retrieved_at DESC LIMIT ?", (budget * 3,)).fetchall()
+        done = failed = 0
+        for r in rows:
+            if done >= budget:
+                break
+            merged = _triage.fill_llm(self.conn, self.analyzer, dict(r))
+            if merged is None:
+                failed += 1
+                continue
+            self.conn.execute("UPDATE discovery_item SET triage=? WHERE discovery_id=?",
+                              (json.dumps(merged, ensure_ascii=False), r["discovery_id"]))
+            self.conn.commit()
+            done += 1
+        if done or failed:
+            audit(self.conn, "triage_llm_sweep", actor="live_review",
+                  detail={"slot": slot, "done": done, "failed": failed})
+        return {"done": done, "failed": failed}
+
+    def maybe_event_scan(self, now_iso: str) -> dict:
+        """v87：事件×候选碰撞扫描——候选票出现在当日重要快讯标题即留痕唤醒。"""
+        slot = self._cst(now_iso)
+        from . import event_react
+        try:
+            return event_react.scan(self.conn, day=slot[:10], engine=self.engine)
+        except Exception as exc:
+            audit(self.conn, "event_scan_failed", actor="live_review",
+                  detail={"slot": slot, "error": str(exc)[:160]})
+            return {"hits": 0, "error": str(exc)[:100]}
+
+    def maybe_screen(self, now_iso: str):
+        """v85：夜间筛选器——15:10 槽（EOD 批处理完成后）跑全市场初筛，写候选表。
+        候选生效于下一次 forward 重启（--include-candidates 启动时并入行情池）。"""
+        slot = self._cst(now_iso)
+        day = slot[:10]
+        if slot[11:16] != "15:10" or getattr(self, "_last_screen_day", None) == day:
+            return None
+        self._last_screen_day = day
+        from . import nightly_screen
+        res = nightly_screen.screen(self.conn, day=day)
+        if res.get("picked"):
+            try:
+                res["deep"] = nightly_screen.deep_research(
+                    self.conn, self.analyzer, res["day"],
+                    limit=int(os.environ.get("MA_SCREEN_DEEP", "20")))
+                try:
+                    from . import topic_watch
+                    res["issues"] = topic_watch.auto_create(self.conn, res["day"])
+                except Exception as exc:
+                    audit(self.conn, "topic_watch_failed", actor="live_review",
+                          detail={"error": str(exc)[:160]})
+            except Exception as exc:
+                audit(self.conn, "candidate_deep_sweep_failed", actor="live_review",
+                      detail={"error": str(exc)[:160]})
+        return res
 
     def maybe_cards(self, now_iso: str) -> dict:
         """v72-MVP：解读卡清扫——跟随审议槽触发（盘后政策消息同样产卡），

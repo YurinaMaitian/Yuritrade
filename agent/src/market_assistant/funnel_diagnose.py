@@ -44,8 +44,7 @@ def summary(conn: sqlite3.Connection, day: Optional[str] = None) -> dict:
         "event_card":     _cnt(conn, "SELECT COUNT(*) FROM event_card WHERE created_at LIKE ?", (like,)),
         # —— 候选与行情池 ——
         "universe":       _cnt(conn, "SELECT COUNT(*) FROM instrument WHERE list_status='L'"),
-        "candidate":      _cnt(conn, "SELECT COUNT(*) FROM candidate_list WHERE created_at LIKE ?", (like,))
-                          or _cnt(conn, "SELECT COUNT(*) FROM candidate_item WHERE created_at LIKE ?", (like,)),
+        "candidate":      _cnt(conn, "SELECT COUNT(*) FROM candidate_list WHERE list_date=?", (day,)),
         "active_quote_pool": None,  # forward --symbols 运行时态，未入表
         # —— 策略漏斗（strategy_funnel_daily 实数）——
         "feature_ready":  funnel.get("feature_ready"),

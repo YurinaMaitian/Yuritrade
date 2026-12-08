@@ -600,6 +600,7 @@ def register_assistant_routes(
                 "activity": lw.trader_activity(conn),
                 "pipeline": ma_funnel.summary(conn),
                 "cards": lw.recent_cards(conn),
+                "signals": lw.event_signals(conn),
                 "candidates": lw.advisor_candidates(conn),
                 "real_trading": "disabled",
             }
@@ -645,6 +646,28 @@ def register_assistant_routes(
         conn = ma_db.open_db(db_file)
         try:
             return {"messages": lw.chat_list(conn, conversation)}
+        finally:
+            conn.close()
+
+    @router.post("/live/trader-ask")
+    def live_trader_ask(body: dict) -> dict:
+        """USER_QUERY：用户提问 → 证据检索 + trader_fast 查账回答（v84）。"""
+        import os as _os
+        from decimal import Decimal as _D
+        from ..market_assistant import trader_ask as _ta
+        from ..market_assistant.llm.analyzer import Analyzer as _Ana
+        from ..market_assistant.llm.client import openai_compatible_client as _occ
+        from ..market_assistant.config import load_config as _lc
+        conn = ma_db.open_db(db_file)
+        try:
+            cfg = _lc()
+            analyzer = _Ana(
+                conn,
+                call_llm=_occ(),
+                daily_budget_cny=_D(str(cfg.llm.daily_budget_cny)),
+                model_env=("CHEAP_MODEL" if _os.environ.get("CHEAP_MODEL") else "CHEAP_WORKER_MODEL"),
+                max_output_tokens=int(_os.environ.get("MA_LLM_MAX_OUTPUT_TOKENS", cfg.llm.cheap_max_output_tokens)))
+            return _ta.ask(conn, analyzer, body.get("question", ""))
         finally:
             conn.close()
 
