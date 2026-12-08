@@ -338,14 +338,17 @@ def advisor_candidates(conn: sqlite3.Connection, limit: int = 20) -> list:
     无新清单时回退 advisor_tiering（旧投顾分层，兼容只读）。"""
     try:
         day = conn.execute(
-            "SELECT MAX(list_date) FROM candidate_list WHERE source='nightly_screen'").fetchone()[0]
+            "SELECT MAX(list_date) FROM candidate_list WHERE source IN"
+                " ('nightly_screen','intel_signal','issue_watch')").fetchone()[0]
     except sqlite3.Error:
         day = None
     if day:
         out = []
         for r in conn.execute(
                 "SELECT symbol, rank, note FROM candidate_list"
-                " WHERE list_date=? AND source='nightly_screen' ORDER BY rank LIMIT ?",
+                " WHERE list_date=? AND source IN"
+                " ('nightly_screen','intel_signal','issue_watch')"
+                " ORDER BY rank LIMIT ?",
                 (day, limit)):
             try:
                 reasons = json.loads(r["note"] or "{}")

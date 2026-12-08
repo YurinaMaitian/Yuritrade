@@ -53,7 +53,8 @@ def build_digest(conn: sqlite3.Connection, analyzer, day: str = None,
     from . import matcher as _mt
     cands = conn.execute(
         "SELECT symbol FROM candidate_list WHERE list_date=?"
-        " AND source='nightly_screen' ORDER BY rank LIMIT 50",
+        " AND source IN ('nightly_screen','intel_signal','issue_watch')"
+        " ORDER BY rank LIMIT 50",
         (day,)).fetchall()
     cand_terms = [(r["symbol"], _mt.symbol_terms(conn, r["symbol"])) for r in cands]
     theme_payload = []

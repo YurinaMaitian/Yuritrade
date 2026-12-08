@@ -319,7 +319,7 @@ class LiveReview:
             return None
         self._last_screen_day = day
         from . import nightly_screen
-        res = nightly_screen.screen(self.conn, day=day)
+        res = nightly_screen.build_partitioned(self.conn, day=day)  # v130 三委员会
         if res.get("picked"):
             try:
                 res["deep"] = nightly_screen.deep_research(

@@ -33,58 +33,55 @@ def scan(conn: sqlite3.Connection, day: str = None, top: int = 50, engine=None) 
     like = day + "%"
     items = conn.execute(
         "SELECT symbol, rank, note FROM candidate_list"
-        " WHERE list_date=? AND source='nightly_screen' ORDER BY rank LIMIT ?",
+        " WHERE list_date=? AND source IN ('nightly_screen','intel_signal','issue_watch')"
+        " ORDER BY rank LIMIT ?",
         (day, top)).fetchall()
+    try:
+        pool = conn.execute(
+            "SELECT discovery_id, title, json_extract(triage,'$.importance') imp"
+            " FROM discovery_item WHERE retrieved_at LIKE ?"
+            " AND (filter_flags IS NULL OR filter_flags NOT LIKE '%\"blocked\":1%')",
+            (like,)).fetchall()
+    except sqlite3.Error:
+        pool = []
+    from . import matcher as _mt
+    cand_rows = [(it, _mt.symbol_terms(conn, it["symbol"])) for it in items]
     hits = 0
-    for it in items:
-        code6 = (it["symbol"] or "").split(".")[0]
-        try:
-            name = (json.loads(it["note"] or "{}").get("name") or "").strip()
-        except ValueError:
-            name = ""
-        if not code6:
+    for r in pool:
+        if r["imp"] not in ("high", "critical"):
             continue
-        cond = "title LIKE ?"
-        args = [f"%{code6}%"]
-        if len(name) >= 2:
-            cond += " OR title LIKE ?"
-            args.append(f"%{name}%")
-        try:
-            rows = conn.execute(
-                f"SELECT discovery_id, title, json_extract(triage,'$.importance') imp"
-                f" FROM discovery_item WHERE retrieved_at LIKE ? AND ({cond})"
-                f" AND (filter_flags IS NULL OR filter_flags NOT LIKE '%\"blocked\":1%')",
-                [like] + args).fetchall()
-        except sqlite3.Error:
+        matched = None
+        for it, terms in cand_rows:
+            if _mt.match(r["title"] or "", terms):
+                matched = it
+                break
+        if matched is None:
             continue
-        for r in rows:
-            if r["imp"] not in ("high", "critical"):
-                continue
-            sid = str(uuid.uuid4())
-            cur = conn.execute(
-                "INSERT OR IGNORE INTO event_signal(signal_id, day, symbol, discovery_id,"
-                " title, importance, candidate_rank, created_at) VALUES(?,?,?,?,?,?,?,?)",
-                (sid, day, it["symbol"], r["discovery_id"], r["title"][:200], r["imp"],
-                 it["rank"], datetime.now(timezone.utc).isoformat()))
-            if cur.rowcount:
-                hits += 1
-                now_local = datetime.now(timezone(timedelta(hours=8))).isoformat()
-                try:
-                    from .market_watch import MarketWatcher, WakeEvent
-                    MarketWatcher(conn, run_id="live").emit(WakeEvent(
-                        it["symbol"], "event_react", "EVENT_CANDIDATE_HIT",
-                        now_local[:16],
-                        f"{it['symbol']}|event_react|EVENT_CANDIDATE_HIT|{r['discovery_id']}",
-                        {"title": r["title"][:120], "rank": it["rank"],
-                         "importance": r["imp"], "signal_id": sid}))
-                except Exception:
-                    pass
-                # v92：critical 级 + 候选前 20 → 试走 event_technical_v1 入场（硬门控在 try_entry）
-                if engine is not None and r["imp"] == "critical" and (it["rank"] or 99) <= 20:
-                    try_entry(conn, engine, it["symbol"], now_local, sid)
-                audit(conn, "event_candidate_hit", actor="event_react",
-                      detail={"symbol": it["symbol"], "title": r["title"][:120],
-                              "rank": it["rank"], "signal_id": sid})
+        sid = str(uuid.uuid4())
+        cur = conn.execute(
+            "INSERT OR IGNORE INTO event_signal(signal_id, day, symbol, discovery_id,"
+            " title, importance, candidate_rank, created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (sid, day, matched["symbol"], r["discovery_id"], r["title"][:200], r["imp"],
+             matched["rank"], datetime.now(timezone.utc).isoformat()))
+        if cur.rowcount:
+            hits += 1
+            now_local = datetime.now(timezone(timedelta(hours=8))).isoformat()
+            try:
+                from .market_watch import MarketWatcher, WakeEvent
+                MarketWatcher(conn, run_id="live").emit(WakeEvent(
+                    matched["symbol"], "event_react", "EVENT_CANDIDATE_HIT",
+                    now_local[:16],
+                    f"{matched['symbol']}|event_react|EVENT_CANDIDATE_HIT|{r['discovery_id']}",
+                    {"title": r["title"][:120], "rank": matched["rank"],
+                     "importance": r["imp"], "signal_id": sid}))
+            except Exception:
+                pass
+            # v92：critical 级 + 候选前 20 → 试走 event_technical_v1 入场（硬门控在 try_entry）
+            if engine is not None and r["imp"] == "critical" and (matched["rank"] or 99) <= 20:
+                try_entry(conn, engine, matched["symbol"], now_local, sid)
+            audit(conn, "event_candidate_hit", actor="event_react",
+                  detail={"symbol": matched["symbol"], "title": r["title"][:120],
+                          "rank": matched["rank"], "signal_id": sid})
     conn.commit()
     return {"hits": hits, "candidates_scanned": len(items)}
 

@@ -16,7 +16,8 @@ def candidate_hot_reload(conn, symbols: list, state: dict, now_iso: str) -> int:
     if state.get("day") == day or hm < "09:00":
         return 0
     rows = conn.execute(
-        "SELECT DISTINCT symbol FROM candidate_list WHERE source='nightly_screen'"
+        "SELECT DISTINCT symbol FROM candidate_list WHERE source IN"
+        " ('nightly_screen','intel_signal','issue_watch')"
         " AND list_date=?", (day,)).fetchall()
     added = 0
     for r in rows:

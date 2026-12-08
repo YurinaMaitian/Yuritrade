@@ -17,6 +17,11 @@ from statistics import median
 from .db import audit
 
 SRC = "nightly_screen"
+# v130 候选三委员会源：量化 / 情报提名 / 议题股（消费端必须按整组查询）
+INTEL_SRC = "intel_signal"
+ISSUE_SRC = "issue_watch"
+SOURCES = (SRC, INTEL_SRC, ISSUE_SRC)
+SRC_IN = "('nightly_screen','intel_signal','issue_watch')"
 TOP_N = int(os.environ.get("MA_SCREEN_TOP", "50"))
 MIN_DAYS = 60
 MIN_TURNOVER = 5e7
@@ -54,7 +59,7 @@ def _upsert(conn, day, symbol, name, rank, reasons: dict):
 
 def latest_day(conn) -> str | None:
     r = conn.execute(
-        "SELECT MAX(list_date) FROM candidate_list WHERE source=?", (SRC,)).fetchone()
+        "SELECT MAX(list_date) FROM candidate_list WHERE source IN " + SRC_IN).fetchone()
     return r[0] if r else None
 
 
@@ -206,8 +211,8 @@ def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
         return {"error": "no_list"}
     items = conn.execute(
         "SELECT symbol, rank, note FROM candidate_list"
-        " WHERE list_date=? AND source=? ORDER BY rank LIMIT ?",
-        (day, SRC, limit)).fetchall()
+        " WHERE list_date=? AND source IN " + SRC_IN + " ORDER BY rank LIMIT ?",
+        (day, limit)).fetchall()
     done = failed = skipped = 0
     intel_hits = 0
     for it in items:
@@ -296,6 +301,130 @@ def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
     audit(conn, "candidate_deep_research", actor="nightly_screen", detail=summary)
     return summary
 
+
+
+def _norm_symbol(raw: str):
+    """'600176'→'600176.SH'（6→SH，0/3→SZ）；标准形直过；无法识别返回 None。"""
+    s = (raw or "").strip()
+    if not s:
+        return None
+    if "." in s:
+        return s
+    if len(s) == 6 and s.isdigit():
+        if s[0] == "6":
+            return s + ".SH"
+        if s[0] in "03":
+            return s + ".SZ"
+    return None
+
+
+def _intel_picks(conn: sqlite3.Connection, day: str, limit: int = 5) -> list:
+    """情报提名（v130）：当日解读卡确定性匹配(matcher)全市场 instrument；
+    方向过滤——why/what 正负关键词净分>0 才计数（利空热度不当利好）；按提及数降序。"""
+    try:
+        cards = conn.execute(
+            "SELECT e.theme, e.what, e.why, d.title FROM event_card e"
+            " JOIN discovery_item d ON d.discovery_id = e.discovery_id"
+            " WHERE e.created_at LIKE ?", (day + "%",)).fetchall()
+        inst = conn.execute("SELECT symbol, code6, name FROM instrument").fetchall()
+    except sqlite3.Error:
+        return []
+    POS = ("受益", "利好", "支撑", "上调", "涨价", "中标", "扩产")
+    NEG = ("承压", "利空", "处罚", "立案", "下调", "砍单", "退市")
+    scores: dict = {}
+    for card in cards:
+        text = f"{card['theme'] or ''} {card['title'] or ''} {card['what'] or ''}"
+        dtext = f"{card['why'] or ''} {card['what'] or ''}"
+        pos = sum(1 for k in POS if k in dtext)
+        neg = sum(1 for k in NEG if k in dtext)
+        if neg > pos:
+            continue
+        for it in inst:
+            nm = (it["name"] or "").strip()
+            c6 = (it["code6"] or "").strip()
+            if (nm and nm in text) or (c6 and c6 in text):
+                s = scores.setdefault(it["symbol"], {"n": 0, "last": ""})
+                s["n"] += 1
+                if not s["last"]:
+                    s["last"] = (card["title"] or card["theme"] or "")[:80]
+    ranked = sorted(scores.items(), key=lambda kv: (-kv[1]["n"], kv[0]))[:limit]
+    return [(sym, {"intel_hits": v["n"], "intel_last": v["last"]})
+            for sym, v in ranked]
+
+
+def build_partitioned(conn: sqlite3.Connection, day: str = None, total: int = TOP_N,
+                      issue_cap: int = 8, run_screen: bool = True) -> dict:
+    """v130 候选三委员会：议题股(≤issue_cap) > 情报提名(≤5) > 量化补齐，总量恒 total。
+    同票按优先级去重（议题>情报>量化）；已入库 note（deep 结果）按 symbol 保留，
+    掉出池的删除。run_screen=False 供测试跳过全市场初筛。"""
+    if day is None:
+        day = latest_day(conn) or datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+    if run_screen:
+        screen(conn, day)
+    quant: list = [(r["symbol"], r["note"]) for r in conn.execute(
+        "SELECT symbol, note FROM candidate_list WHERE list_date=? AND source=?"
+        " ORDER BY rank", (day, SRC)).fetchall()]
+    prev: dict = {}
+    for r in conn.execute("SELECT symbol, note FROM candidate_list WHERE list_date=?",
+                          (day,)):
+        prev[r["symbol"]] = r["note"]
+    conn.execute("DELETE FROM candidate_list WHERE list_date=? AND source IN " + SRC_IN,
+                 (day,))
+    names: dict = {}
+    for r in conn.execute("SELECT symbol, name FROM instrument"):
+        names[r["symbol"]] = r["name"]
+    final: list = []
+    seen: set = set()
+
+    def _merge(sym: str, seed: dict) -> dict:
+        merged = dict(seed)
+        old = prev.get(sym)
+        if old:
+            try:
+                merged.update(json.loads(old))
+            except ValueError:
+                pass
+        return merged
+
+    try:
+        for r in conn.execute("SELECT issue_id, title, symbol FROM tracked_issue"
+                              " WHERE status='monitoring' AND symbol IS NOT NULL"):
+            sym = _norm_symbol(r["symbol"])
+            if sym and sym not in seen and len(final) < issue_cap:
+                seen.add(sym)
+                final.append((sym, ISSUE_SRC,
+                              _merge(sym, {"name": names.get(sym, sym),
+                                           "issue_id": r["issue_id"],
+                                           "issue_title": r["title"]})))
+    except sqlite3.Error:
+        pass
+    for sym, seed in _intel_picks(conn, day, limit=5):
+        if sym not in seen and len(final) < total:
+            seen.add(sym)
+            seed = dict(seed)
+            seed["name"] = names.get(sym, sym)
+            final.append((sym, INTEL_SRC, _merge(sym, seed)))
+    for sym, note in quant:
+        if sym not in seen and len(final) < total:
+            seen.add(sym)
+            try:
+                base = json.loads(note or "{}")
+            except ValueError:
+                base = {}
+            final.append((sym, SRC, _merge(sym, base)))
+    for rank, (sym, src, note) in enumerate(final, start=1):
+        conn.execute(
+            "INSERT INTO candidate_list(list_date, source, symbol, rank, note)"
+            " VALUES(?,?,?,?,?)",
+            (day, src, sym, rank, json.dumps(note, ensure_ascii=False)))
+    conn.commit()
+    audit(conn, "candidate_partitioned", actor="nightly_screen",
+          detail={"day": day, "total": len(final),
+                  "issue": sum(1 for _, s, _ in final if s == ISSUE_SRC),
+                  "intel": sum(1 for _, s, _ in final if s == INTEL_SRC),
+                  "quant": sum(1 for _, s, _ in final if s == SRC)})
+    return {"day": day, "total": len(final),
+            "by_source": {s: sum(1 for _, ss, _ in final if ss == s) for s in SOURCES}}
 
 def main() -> None:
     import sys
