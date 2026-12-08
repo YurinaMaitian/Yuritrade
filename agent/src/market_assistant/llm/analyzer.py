@@ -43,14 +43,18 @@ class Analyzer:
     def __init__(self, conn: sqlite3.Connection,
                  call_llm: Optional[Callable[[str, str, int], tuple[dict, Decimal]]] = None,
                  daily_budget_cny: Decimal = Decimal("20"), model_env: str = "CHEAP_MODEL",
-                 max_output_tokens: int = 1200,
+                 max_output_tokens: Optional[int] = None,
                  model_mode: str = "structured_extraction_only",
                  store_snapshot: bool = True):
         self.conn = conn
         self.call_llm = call_llm or self._unconfigured
         self.daily_budget = daily_budget_cny
         self.model_env = model_env
-        self.max_output_tokens = max_output_tokens
+        # v127：默认读 env（v62 的覆盖只落在 forward_live 一处构造，手动/回放等
+        # 路径全吃 1200 默认——19:43 深研 length 截断实案；None 才回退 1200）
+        self.max_output_tokens = (max_output_tokens
+                                  if max_output_tokens is not None
+                                  else int(os.environ.get("MA_LLM_MAX_OUTPUT_TOKENS", "1200")))
         self.model_mode = model_mode            # llm_decision 必须显著标注污染风险
         self.store_snapshot = store_snapshot    # v2 DOC-005：input_hash 不足单独成立
 
