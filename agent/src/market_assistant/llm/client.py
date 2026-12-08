@@ -57,8 +57,16 @@ def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]
     """call_llm(model_env, prompt, max_tokens) -> (structured_dict, cost_cny)。"""
     from langchain_openai import ChatOpenAI
 
+    # legacy env → 新绑定名兜底（v126：v63.1 修错了层——绑定层兜底到不了 client；
+    # 000823 事故夜实案：.env 只设 CHEAP_WORKER_MODEL，legacy CHEAP_MODEL 未设，
+    # 19 次深研在 HTTP 之前被毙，provider dashboard 无痕）
+    _FALLBACK_ENV = {"CHEAP_MODEL": "CHEAP_WORKER_MODEL",
+                     "STRONG_MODEL": "REVIEWER_STRONG_MODEL"}
+
     def call(model_env: str, prompt: str, max_tokens: int) -> tuple[dict, Decimal]:
         model = os.environ.get(model_env)
+        if not model:
+            model = os.environ.get(_FALLBACK_ENV.get(model_env, ""), "")
         if not model:
             raise RuntimeError(f"环境变量 {model_env} 未设置")
         timeout_s = float(os.environ.get("CHEAP_MODEL_TIMEOUT", "60"))

@@ -149,6 +149,7 @@ export default function LiveWorkbenchPage() {
   const [resetReason, setResetReason] = useState("");
   const [resetCash, setResetCash] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
+  const [issueTitle, setIssueTitle] = useState("");
   const [account, setAccount] = useState("advisor_portfolio");
   const [chartSym, setChartSym] = useState("");
   const [chart, setChart] = useState<any>(null);
@@ -303,10 +304,14 @@ export default function LiveWorkbenchPage() {
           {intelTab === "issues" && <section>
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-base font-semibold">议题（跨日跟踪）</h3>
-              <button onClick={() => {
-                const t = window.prompt("手动立项：议题标题");
-                if (t && t.trim()) assistantApi.liveCreateIssue({ title: t.trim() }).then(() => { setMsg("已立项：" + t.trim()); load(); });
-              }} className="text-xs px-2 py-1 rounded bg-[#6b5d43] text-white hover:bg-[#5a4d37]">➕ 手动立项</button>
+              <div className="flex items-center gap-1">
+                <input value={issueTitle} onChange={(e) => setIssueTitle(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && issueTitle.trim()) { assistantApi.liveCreateIssue({ title: issueTitle.trim() }).then(() => { setMsg("已立项：" + issueTitle.trim()); setIssueTitle(""); load(); }); } }}
+                  placeholder="议题标题，回车立项" className="text-xs px-2 py-1 rounded border border-[#d8cdb8] bg-white w-44 focus:outline-none focus:border-[#6b5d43]" />
+                <button disabled={!issueTitle.trim()} onClick={() => {
+                  assistantApi.liveCreateIssue({ title: issueTitle.trim() }).then(() => { setMsg("已立项：" + issueTitle.trim()); setIssueTitle(""); load(); });
+                }} className="text-xs px-2 py-1 rounded bg-[#6b5d43] text-white hover:bg-[#5a4d37] disabled:opacity-40">➕ 立项</button>
+              </div>
             </div>
             {(data.issues || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无论题（position_risk 卡 / 同主题≥2 卡 / critical 自动立项，或点右上手动立项）</div>}
             {(data.issues || []).map((it: any) => (
