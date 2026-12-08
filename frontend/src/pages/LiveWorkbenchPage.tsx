@@ -141,6 +141,7 @@ export default function LiveWorkbenchPage() {
   const [note, setNote] = useState("");
   const [watchSym, setWatchSym] = useState("");
   const [showReset, setShowReset] = useState(false);
+  const [intelTab, setIntelTab] = useState("cards");
   const [askQ, setAskQ] = useState("");
   const [askAns, setAskAns] = useState("");
   const [askEv, setAskEv] = useState<string[]>([]);
@@ -228,8 +229,16 @@ export default function LiveWorkbenchPage() {
       </div>
 
       {tab === "intel" && (
-        <div className="max-w-3xl mx-auto space-y-6">
-          <section>
+        <div className="max-w-3xl mx-auto">
+          <div className="flex gap-1 mb-4 border-b border-[#e8dcc8]">
+            {([["briefs","简报"],["cards","解读卡"],["signals","信号"],["discovery","发现流"]] as [string,string][]).map(([id, label]) => (
+              <button key={id} onClick={() => setIntelTab(id)}
+                className={"px-3 py-1.5 text-sm rounded-t " + (intelTab === id ? "bg-[#6b5d43] text-white" : "text-[#8a7d63] hover:bg-[#f5efe3]")}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {intelTab === "briefs" && <section>
             <h3 className="text-base font-semibold mb-2">简报</h3>
             {(data.briefings || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无简报</div>}
             {(data.briefings || []).slice(0, 10).map((b: any) => (
@@ -239,42 +248,42 @@ export default function LiveWorkbenchPage() {
                 <p className="text-sm leading-6 whitespace-pre-wrap mt-1">{b.body}</p>
               </article>
             ))}
-          </section>
-          <section>
+          </section>}
+          {intelTab === "cards" && <section>
             <h3 className="text-base font-semibold mb-2">解读卡</h3>
             {(data.cards || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无解读卡</div>}
             {(data.cards || []).map((c: any) => (
               <article key={c.card_id} className="mb-4 pb-4 border-b border-[#eee5d5]">
-                <div className="text-sm text-[#a2937c]">{c.created_at} · {c.importance}{c.wake_status !== "archive" ? " · 已唤醒" : ""}</div>
-                <h4 className="text-base font-medium mt-1">{c.theme}</h4>
+                <div className="text-sm text-[#a2937c]">{c.created_at} · <span className={c.importance === "critical" ? "text-[#8a2f2f] font-bold" : c.importance === "high" ? "text-[#b06a2f] font-medium" : ""}>{c.importance}</span>{c.wake_status !== "archive" ? <span className="text-[#8a2f2f] font-medium"> · 已唤醒</span> : ""}</div>
+                <h4 className={"text-base mt-1 font-semibold " + (c.importance === "critical" ? "text-[#8a2f2f]" : c.importance === "high" ? "text-[#6b4a1f]" : "text-[#3d3428]")}>{c.theme}</h4>
                 <p className="text-sm leading-6 mt-1">{c.what}</p>
                 {c.why && <p className="text-sm leading-6 text-[#8a6a1f] mt-1">影响：{c.why}</p>}
                 {c.watch && <p className="text-sm leading-6 text-[#5a7d4a] mt-1">盯：{c.watch}</p>}
               </article>
             ))}
-          </section>
-          <section>
+          </section>}
+          {intelTab === "signals" && <section>
             <h3 className="text-base font-semibold mb-2">信号（消息×候选碰撞）</h3>
             {(data.signals || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无信号</div>}
             {(data.signals || []).map((sg: any) => (
               <div key={sg.signal_id} className="text-sm leading-6 py-1.5 border-b border-[#f5efe3]">
-                <span className="text-[#8a2f2f] font-medium">{sg.importance}</span>{" "}
+                <span className={sg.importance === "critical" ? "text-[#8a2f2f] font-bold" : "text-[#b06a2f] font-medium"}>{sg.importance}</span>{" "}
                 <span className="font-medium">{sg.symbol}</span>
                 <span className="text-[#a2937c]">（候选#{sg.candidate_rank}）</span>{" "}
                 {sg.title}
               </div>
             ))}
-          </section>
-          <section>
+          </section>}
+          {intelTab === "discovery" && <section>
             <h3 className="text-base font-semibold mb-2">发现流</h3>
             {(data.discovery || []).slice(0, 60).map((d: any) => (
               <div key={d.discovery_id} className="text-sm leading-6 py-1 border-b border-[#f5efe3]">
                 <span className="text-[#a2937c]">{d.local_ts}</span>{" "}
-                <span className="text-[#a2937c]">{d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}</span>{" "}
+                <span className={d.adapter_id === "l2_flash" ? "text-[#4a6d8c]" : "text-[#b06a2f]"}>{d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}</span>{" "}
                 {d.title}
               </div>
             ))}
-          </section>
+          </section>}
         </div>
       )}
       {tab === "overview" && (
