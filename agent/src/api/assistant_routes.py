@@ -49,6 +49,17 @@ class CalendarQueryResponse(BaseModel):
     source: Optional[str] = None
 
 
+def _bot_authorized(x_api_key: str) -> bool:
+    """v112：tradebot 端点鉴权。TRADEBOT_API_KEY 未配置时放行并留审计（开发态），
+    配置后必须匹配——真实成交上报接口不能裸奔。"""
+    import os as _os
+    key = _os.environ.get("TRADEBOT_API_KEY", "")
+    if not key:
+        return True
+    return x_api_key == key
+
+
+
 def register_assistant_routes(
     app,
     require_local_or_auth: Callable,
@@ -651,16 +662,6 @@ def register_assistant_routes(
             return {"messages": lw.chat_list(conn, conversation)}
         finally:
             conn.close()
-
-def _bot_authorized(x_api_key: str) -> bool:
-    """v112：tradebot 端点鉴权。TRADEBOT_API_KEY 未配置时放行并留审计（开发态），
-    配置后必须匹配——真实成交上报接口不能裸奔。"""
-    import os as _os
-    key = _os.environ.get("TRADEBOT_API_KEY", "")
-    if not key:
-        return True
-    return x_api_key == key
-
 
     @router.get("/outbox/pending")
     def outbox_pending(channel: str = "qq:ops", limit: int = 20,
