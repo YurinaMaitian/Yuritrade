@@ -177,3 +177,36 @@ def try_entry(conn: sqlite3.Connection, engine, symbol: str, now_local: str,
               detail={"symbol": symbol, "error": str(exc)[:160]})
         return None
 
+def intraday_guard(conn: sqlite3.Connection, engine, symbol: str, bar_low) -> int:
+    """v100 入场守卫：event_technical_v1 的 invalidation 价被盘中跌破 →
+    撤掉该标的未成交买单（EntryPlan 失效的确定性执行；持仓卖出待有仓再接）。"""
+    from decimal import Decimal
+    from .db import audit
+    try:
+        rows = conn.execute(
+            "SELECT entry_plan_id, invalidation_price_raw AS invalidation FROM entry_plan"
+            " WHERE symbol=? AND playbook_id='event_technical_v1'"
+            " ORDER BY created_at DESC LIMIT 3", (symbol,)).fetchall()
+    except sqlite3.Error:
+        return 0
+    n = 0
+    low = Decimal(str(bar_low))
+    for r in rows:
+        inv = r["invalidation"]
+        if not inv:
+            continue
+        try:
+            inv_d = Decimal(str(inv))
+        except Exception:
+            continue
+        if low < inv_d:
+            for o in list(engine.account.orders.values()):
+                if o.symbol == symbol and o.side == "buy" and o.status == "open":
+                    r = engine.cancel(o.client_order_id)   # cancel 按 client_order_id
+                    if r is not None and r.status == "canceled":
+                        n += 1
+                        audit(conn, "event_guard_cancel", actor="event_react",
+                              detail={"symbol": symbol, "order_id": o.order_id,
+                                      "bar_low": str(low), "invalidation": str(inv_d)})
+    return n
+

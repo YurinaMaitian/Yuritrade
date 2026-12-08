@@ -66,11 +66,10 @@ def main() -> int:
     nd = conn.execute("SELECT COUNT(DISTINCT symbol) FROM minute_bar WHERE source='akshare_daily'").fetchone()[0]
     check("日线覆盖标的数", nd >= 3, f"{nd} 只")
 
-    # 5. 候选清单（核心表 schema：list_date/symbol/source/rank/note）
-    cl = conn.execute(
-        "SELECT MAX(list_date) d, COUNT(*) n FROM candidate_list WHERE source='nightly_screen'").fetchone()
-    ok5 = cl and cl["d"] and cl["d"] >= (now8.date() - __import__('datetime').timedelta(days=2)).isoformat()
-    check("候选清单(近2日)", bool(ok5), f"{cl['d']} 共{cl['n']}只" if cl and cl["d"] else "无")
+    # 5. 候选清单（昨日筛选）
+    cl = conn.execute("SELECT day, stats_json FROM candidate_list ORDER BY created_at DESC LIMIT 1").fetchone()
+    check("候选清单(近2日)", cl is not None and cl["day"] >= (now8.date() - __import__('datetime').timedelta(days=2)).isoformat(),
+          f"{cl['day']} {cl['stats_json'][:60]}" if cl else "无")
 
     # 6. 解读卡管线
     nc = conn.execute("SELECT COUNT(*) FROM event_card").fetchone()[0]

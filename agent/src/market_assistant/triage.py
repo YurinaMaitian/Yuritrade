@@ -30,9 +30,8 @@ _columns_done: set = set()
 
 def ensure_columns(conn: sqlite3.Connection) -> None:
     """discovery_item 增加 filter_flags/triage 列（幂等；老库自动迁移）。"""
-    key = id(conn)
-    if key in _columns_done:
-        return
+    # v114：去掉 id(conn) 缓存——CPython 会复用已回收对象的 id，跨连接测试会话中
+    # 会误判"已处理"而跳过 ALTER（v41 老测试 OperationalError 实案）；PRAGMA 本身廉价
     cols = {r[1] for r in conn.execute("PRAGMA table_info(discovery_item)")}
     if "filter_flags" not in cols:
         conn.execute("ALTER TABLE discovery_item ADD COLUMN filter_flags TEXT DEFAULT '{}'")
@@ -42,7 +41,6 @@ def ensure_columns(conn: sqlite3.Connection) -> None:
         at TEXT, adapter_id TEXT, route_id TEXT,
         fetched INTEGER, dropped_blocked INTEGER, dropped_allowlist INTEGER, saved INTEGER)""")
     conn.commit()
-    _columns_done.add(key)
 
 
 def fill(conn: Optional[sqlite3.Connection], item: dict) -> dict:
@@ -64,6 +62,13 @@ def fill(conn: Optional[sqlite3.Connection], item: dict) -> dict:
         try:
             syms = [r[0] for r in conn.execute(
                 "SELECT DISTINCT symbol FROM paper_order LIMIT 50").fetchall()]
+            # v105：真实上报持仓（R4）同样是 relevance 源
+            try:
+                syms += [r[0] for r in conn.execute(
+                    "SELECT DISTINCT symbol FROM real_trade_report"
+                    " WHERE status='pending_confirmation' OR status='confirmed' LIMIT 50").fetchall()]
+            except sqlite3.Error:
+                pass
         except sqlite3.Error:
             syms = []
         hit = [s for s in syms if s and (s[:6] in title or s in title)]

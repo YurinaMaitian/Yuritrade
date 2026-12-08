@@ -88,6 +88,11 @@ def ask(conn: sqlite3.Connection, analyzer, question: str, now_iso: Optional[str
     question = (question or "").strip()
     if not question:
         return {"error": "empty_question"}
+    # v107 经验吸收：经验性陈述双用途——既回答也登记为可校准假设
+    from . import experience as _exp
+    absorbed = None
+    if _exp.is_experience(question):
+        absorbed = _exp.absorb(conn, analyzer, question, as_of=now_iso or "")
     symbols = _mentioned_symbols(conn, question)
     evidence = _gather(conn, symbols)
     lines = "\n".join(f"E{i+1}. {e}" for i, e in enumerate(evidence)) or "（未检索到相关证据）"
@@ -108,5 +113,11 @@ def ask(conn: sqlite3.Connection, analyzer, question: str, now_iso: Optional[str
     out = result.structured or {}
     audit(conn, "user_query", actor="trader_ask",
           detail={"q": question[:160], "symbols": symbols, "evidence_n": len(evidence)})
-    return {"answer": str(out.get("answer", "")), "evidence": evidence, "symbols": symbols,
-            "uncertainties": out.get("uncertainties") or []}
+    answer = str(out.get("answer", ""))
+    if absorbed:
+        answer += (f"\n\n〔已登记假设 {absorbed['hypothesis_id']}〕{absorbed['claim']}"
+                   f"（把握 {absorbed['confidence']}，{absorbed['resolve_by']} 前验证——"
+                   f"到期判定后计 Brier 校准分）")
+    return {"answer": answer, "evidence": evidence, "symbols": symbols,
+            "uncertainties": out.get("uncertainties") or [],
+            "absorbed": absorbed}

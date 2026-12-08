@@ -80,6 +80,14 @@ class ForwardRunner:
             except Exception as exc:
                 audit(self.conn, "watcher_tick_failed", actor="forward",
                       detail={"symbol": sym, "error": str(exc)[:160]})
+        # v100：event 入场守卫——盘中跌破失效价即撤买单（确定性，不等审议）
+        from . import event_react as _er
+        for sym, b in bars.items():
+            try:
+                _er.intraday_guard(self.conn, self.engine, sym, b.low)
+            except Exception as exc:
+                audit(self.conn, "event_guard_failed", actor="forward",
+                      detail={"symbol": sym, "error": str(exc)[:160]})
         # v61.1：opening 改为默认常开（v53 挂 --playbook opening 与 big_yang 互斥是
         # 设计错误；评估成本可忽略——每标每日 09:45 后仅一次，且不干扰 playbook 语义）
         if self.playbook in ("", "opening") and bars:

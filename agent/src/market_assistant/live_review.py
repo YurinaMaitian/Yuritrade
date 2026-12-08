@@ -274,8 +274,8 @@ class LiveReview:
                     self.conn, self.analyzer, res["day"],
                     limit=int(os.environ.get("MA_SCREEN_DEEP", "20")))
                 try:
-                    from . import topic_watch
-                    res["issues"] = topic_watch.auto_create(self.conn, res["day"])
+                    from . import issue_tracker
+                    res["issues"] = issue_tracker.auto_create(self.conn, res["day"])
                 except Exception as exc:
                     audit(self.conn, "topic_watch_failed", actor="live_review",
                           detail={"error": str(exc)[:160]})

@@ -61,6 +61,8 @@ def summary(conn: sqlite3.Connection, day: Optional[str] = None) -> dict:
             " AND created_at LIKE ?", (like,)),
         "veto":           _cnt(conn, "SELECT COUNT(*) FROM audit_log WHERE action='trader_veto' AND at LIKE ?", (like,)),
         "approve":        None,   # v72：决策结构化落表后实数（现仅审计 detail 内含 decided 数）
+        "event_signal":   _cnt(conn, "SELECT COUNT(*) FROM event_signal WHERE day=?", (day,)),
+        "event_order":    _cnt(conn, "SELECT COUNT(*) FROM strategy_funnel_daily WHERE day=? AND strategy_id='event_technical_v1' AND stage='order'", (day,)),
         "brief":          _cnt(conn, "SELECT COUNT(*) FROM audit_log WHERE action='brief_generated' AND at LIKE ?", (like,)),
     }
     notes = {

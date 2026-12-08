@@ -218,7 +218,7 @@ export default function LiveWorkbenchPage() {
         <div className="flex gap-1.5">
           {(["overview", "intel", "portfolio", "picks"] as Tab[]).map((t) => (
             <button key={t} onClick={() => setTab(t)} className={tabCls(t)}>
-              {t === "overview" ? "总览" : t === "intel" ? "情报" : t === "portfolio" ? "持仓与收益" : "它看好的"}
+              {t === "overview" ? "总览" : t === "intel" ? "情报" : t === "audit" ? "审计" : t === "portfolio" ? "持仓与收益" : "它看好的"}
             </button>
           ))}
         </div>
@@ -228,10 +228,36 @@ export default function LiveWorkbenchPage() {
         </button>
       </div>
 
+      {tab === "audit" && (
+        <div className="max-w-4xl mx-auto space-y-6">
+          <section>
+            <h3 className="text-base font-semibold mb-2">今日漏斗</h3>
+            <div className="text-sm leading-6">
+              {data.pipeline ? Object.entries(data.pipeline.stages || {}).map(([k, v]: [string, any]) => (
+                <div key={k} className="flex gap-3 border-b border-[#f5efe3] py-1">
+                  <span className="w-44 text-[#a2937c]">{k}</span>
+                  <span className={v == null ? "text-[#a2937c]" : "font-medium"}>{v == null ? "— 未采集" : v}</span>
+                </div>
+              )) : <div className="text-[#a2937c]">无数据</div>}
+            </div>
+          </section>
+          <section>
+            <h3 className="text-base font-semibold mb-2">审计动作时间线（最近 30 条）</h3>
+            {(data.audit_trail || []).map((r: any, i: number) => (
+              <div key={i} className="text-sm leading-6 border-b border-[#f5efe3] py-1 flex gap-2 min-w-0">
+                <span className="text-[#a2937c] shrink-0">{r.at}</span>
+                <span className="text-[#4a6d8c] shrink-0">{r.actor}</span>
+                <span className="font-medium shrink-0">{r.action}</span>
+                <span className="text-[#8a7d63] truncate">{r.detail}</span>
+              </div>
+            ))}
+          </section>
+        </div>
+      )}
       {tab === "intel" && (
         <div className="max-w-3xl mx-auto">
           <div className="flex gap-1 mb-4 border-b border-[#e8dcc8]">
-            {([["briefs","简报"],["cards","解读卡"],["signals","信号"],["discovery","发现流"]] as [string,string][]).map(([id, label]) => (
+            {([["briefs","简报"],["cards","解读卡"],["signals","信号"],["issues","议题"],["hypotheses","假设"],["discovery","发现流"]] as [string,string][]).map(([id, label]) => (
               <button key={id} onClick={() => setIntelTab(id)}
                 className={"px-3 py-1.5 text-sm rounded-t " + (intelTab === id ? "bg-[#6b5d43] text-white" : "text-[#8a7d63] hover:bg-[#f5efe3]")}>
                 {label}
@@ -272,6 +298,36 @@ export default function LiveWorkbenchPage() {
                 <span className="text-[#a2937c]">（候选#{sg.candidate_rank}）</span>{" "}
                 {sg.title}
               </div>
+            ))}
+          </section>}
+          {intelTab === "issues" && <section>
+            <h3 className="text-base font-semibold mb-2">议题（跨日跟踪）</h3>
+            {(data.issues || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无论题（critical 解读卡到达后自动立项）</div>}
+            {(data.issues || []).map((it: any) => (
+              <article key={it.issue_id} className="mb-4 pb-4 border-b border-[#eee5d5]">
+                <div className="text-sm text-[#a2937c]">{it.week_bucket} · {it.status === "closed" ? "已结案" : "跟踪中"}</div>
+                <h4 className="text-base font-semibold mt-1">{it.title}</h4>
+                <div className="mt-1 space-y-0.5">
+                  {(it.nodes || []).map((n: any, j: number) => (
+                    <div key={j} className="text-sm">
+                      <span className={n.done ? "text-[#2e7d4f]" : "text-[#a2937c]"}>{n.done ? "✓" : "○"}</span>{" "}
+                      <span className={n.done ? "" : "text-[#8a7d63]"}>{n.definition}</span>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </section>}
+          {intelTab === "hypotheses" && <section>
+            <h3 className="text-base font-semibold mb-2">假设（经验登记册）</h3>
+            {(data.hypotheses || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无——在"问 Trader"框说"我认为/我觉得/经验…"自动登记</div>}
+            {(data.hypotheses || []).map((hz: any) => (
+              <article key={hz.hypothesis_id} className="mb-3 pb-3 border-b border-[#eee5d5]">
+                <div className="text-sm text-[#a2937c]">{hz.created_at} · 把握 {hz.confidence}{hz.resolve_by ? ` · ${hz.resolve_by}前验证` : ""}</div>
+                <h4 className="text-sm font-semibold mt-0.5">{hz.title}</h4>
+                <p className="text-sm leading-6 text-[#6b5d43]">{hz.claim}</p>
+                {hz.brier != null && <p className="text-sm">判定：{hz.outcome} · Brier <span className={parseFloat(hz.brier) < 0.25 ? "text-[#2e7d4f] font-medium" : "text-[#8a2f2f] font-medium"}>{hz.brier}</span></p>}
+              </article>
             ))}
           </section>}
           {intelTab === "discovery" && <section>

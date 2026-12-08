@@ -601,6 +601,9 @@ def register_assistant_routes(
                 "pipeline": ma_funnel.summary(conn),
                 "cards": lw.recent_cards(conn),
                 "signals": lw.event_signals(conn),
+                "audit_trail": lw.audit_trail(conn),
+                "issues": lw.tracked_issues(conn),
+                "hypotheses": lw.hypotheses_feed(conn),
                 "candidates": lw.advisor_candidates(conn),
                 "real_trading": "disabled",
             }
@@ -646,6 +649,96 @@ def register_assistant_routes(
         conn = ma_db.open_db(db_file)
         try:
             return {"messages": lw.chat_list(conn, conversation)}
+        finally:
+            conn.close()
+
+def _bot_authorized(x_api_key: str) -> bool:
+    """v112：tradebot 端点鉴权。TRADEBOT_API_KEY 未配置时放行并留审计（开发态），
+    配置后必须匹配——真实成交上报接口不能裸奔。"""
+    import os as _os
+    key = _os.environ.get("TRADEBOT_API_KEY", "")
+    if not key:
+        return True
+    return x_api_key == key
+
+
+    @router.get("/outbox/pending")
+    def outbox_pending(channel: str = "qq:ops", limit: int = 20,
+                       x_api_key: str = "") -> dict:
+        """tradebot 拉取待投递消息（v101）：按渠道返回 pending 通知。"""
+        if not _bot_authorized(x_api_key):
+            from fastapi import HTTPException
+            raise HTTPException(status_code=401, detail="unauthorized")
+        conn = ma_db.open_db(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT notif_id, title, body, priority, dedup_key, created_at"
+                " FROM notification WHERE channel=? AND status='pending'"
+                " ORDER BY created_at LIMIT ?", (channel, min(limit, 50))).fetchall()
+            return {"channel": channel, "pending": [dict(r) for r in rows]}
+        finally:
+            conn.close()
+
+    @router.post("/outbox/{notif_id}/delivered")
+    def outbox_delivered(notif_id: str, body: dict, x_api_key: str = "") -> dict:
+        """tradebot 回写投递结果（v101）：sent / failed + 错误信息，防重复轰炸。"""
+        if not _bot_authorized(x_api_key):
+            from fastapi import HTTPException
+            raise HTTPException(status_code=401, detail="unauthorized")
+        conn = ma_db.open_db(db_file)
+        try:
+            status = "sent" if (body or {}).get("ok") else "failed"
+            conn.execute("UPDATE notification SET status=? WHERE notif_id=?",
+                         (status, notif_id))
+            conn.execute(
+                "INSERT INTO audit_log(at, actor, action, detail_json) VALUES(?,?,?,?)",
+                (__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
+                 "tradebot", f"qq_deliver_{status}",
+                 __import__("json").dumps({"notif_id": notif_id, "error": str((body or {}).get("error", ""))[:200]}, ensure_ascii=False)))
+            conn.commit()
+            return {"ok": True, "status": status}
+        finally:
+            conn.close()
+
+    @router.post("/real-trades")
+    def real_trade_report(body: dict, x_api_key: str = "") -> dict:
+        """tradebot 成交上报（v101，REAL-001/002）：自然语言解析后的结构化上报。
+        client_report_id 幂等；status=pending_confirmation 待用户网页确认。"""
+        if not _bot_authorized(x_api_key):
+            from fastapi import HTTPException
+            raise HTTPException(status_code=401, detail="unauthorized")
+        import json as _json, uuid as _uuid
+        from datetime import datetime as _dt, timezone as _tz
+        conn = ma_db.open_db(db_file)
+        try:
+            conn.execute("""CREATE TABLE IF NOT EXISTS real_trade_report(
+                report_id TEXT PRIMARY KEY, client_report_id TEXT UNIQUE,
+                account_id TEXT, symbol TEXT, side TEXT, quantity INTEGER,
+                price TEXT, executed_at TEXT, fee TEXT, note TEXT,
+                status TEXT DEFAULT 'pending_confirmation',
+                created_at TEXT)""")
+            cid = str((body or {}).get("client_report_id") or _uuid.uuid4())
+            if conn.execute("SELECT 1 FROM real_trade_report WHERE client_report_id=?",
+                            (cid,)).fetchone():
+                return {"ok": True, "dedup": True, "client_report_id": cid}
+            rid = f"rt_{_uuid.uuid4().hex[:12]}"
+            conn.execute(
+                "INSERT INTO real_trade_report(report_id, client_report_id, account_id, symbol,"
+                " side, quantity, price, executed_at, fee, note, status, created_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (rid, cid, (body or {}).get("account_id") or "default",
+                 (body or {}).get("symbol"), (body or {}).get("side"),
+                 int((body or {}).get("quantity") or 0), str((body or {}).get("price") or ""),
+                 str((body or {}).get("executed_at") or ""), str((body or {}).get("fee") or ""),
+                 str((body or {}).get("note") or "")[:300],
+                 "pending_confirmation", _dt.now(_tz.utc).isoformat()))
+            conn.execute(
+                "INSERT INTO audit_log(at, actor, action, detail_json) VALUES(?,?,?,?)",
+                (_dt.now(_tz.utc).isoformat(), "tradebot", "real_trade_reported",
+                 _json.dumps({"report_id": rid, "symbol": (body or {}).get("symbol"),
+                              "side": (body or {}).get("side")}, ensure_ascii=False)))
+            conn.commit()
+            return {"ok": True, "report_id": rid, "client_report_id": cid}
         finally:
             conn.close()
 

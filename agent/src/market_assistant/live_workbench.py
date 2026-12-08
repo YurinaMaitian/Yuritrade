@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from typing import Optional
@@ -121,6 +122,49 @@ def files_list(conn: sqlite3.Connection, limit: int = 20) -> list:
         " sha256 FROM official_document ORDER BY fetched_at DESC LIMIT ?",
         (limit,)).fetchall()
     return [dict(r) for r in rows]
+
+
+def audit_trail(conn: sqlite3.Connection, limit: int = 30) -> list:
+    """审计 Tab：最近审计动作时间线（as_of 转 +08）。"""
+    rows = conn.execute(
+        "SELECT at, actor, action, detail_json FROM audit_log"
+        " ORDER BY at DESC LIMIT ?", (limit,)).fetchall()
+    return [{"at": _cst(r["at"]), "actor": r["actor"], "action": r["action"],
+             "detail": (r["detail_json"] or "")[:140]} for r in rows]
+
+
+def hypotheses_feed(conn: sqlite3.Connection, limit: int = 10) -> list:
+    """假设区：经验陈述登记册（claim/confidence/到期/Brier）。"""
+    try:
+        conn.execute("SELECT 1 FROM folk_hypothesis LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return []
+    rows = conn.execute(
+        "SELECT h.hypothesis_id, h.title, h.statement, h.created_at,"
+        " f.forecast_id, f.claim, f.confidence, f.resolve_by, f.outcome, f.brier"
+        " FROM folk_hypothesis h LEFT JOIN folk_forecast f ON f.hypothesis_id=h.hypothesis_id"
+        " ORDER BY h.created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [{**dict(r), "created_at": _cst(r["created_at"])} for r in rows]
+
+
+def tracked_issues(conn: sqlite3.Connection, limit: int = 10) -> list:
+    """议题区：跨日事件树（tracked_issue + 节点达成状态）。"""
+    try:
+        conn.execute("SELECT 1 FROM tracked_issue LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return []
+    issues = conn.execute(
+        "SELECT issue_id, title, status, week_bucket, created_at FROM tracked_issue"
+        " ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    out = []
+    for it in issues:
+        nodes = conn.execute(
+            "SELECT definition, achieved_at FROM issue_node WHERE issue_id=?",
+            (it["issue_id"],)).fetchall()
+        out.append({**dict(it), "created_at": _cst(it["created_at"]),
+                    "nodes": [{"definition": n["definition"], "done": bool(n["achieved_at"])}
+                              for n in nodes]})
+    return out
 
 
 def event_signals(conn: sqlite3.Connection, limit: int = 15) -> list:
@@ -353,10 +397,18 @@ def discovery_list(conn: sqlite3.Connection, limit: int = 30) -> list:
         " AND (filter_flags IS NULL OR filter_flags NOT LIKE '%\"blocked\":1%')"
         " ORDER BY retrieved_at DESC LIMIT ?", (limit * 10,)).fetchall()
     out = []
+    # v106 同题折叠：标题前 15 字（去数字标点）为组键，组内只显首条 + 计数
+    groups: dict = {}
     for r in rows:
         if not _discovery_visible(r["title"], r["adapter_id"]):
             continue
-        out.append({**dict(r), "local_ts": _cst(r["retrieved_at"])[6:]})   # HH:MM 本地
+        key = re.sub(r"[0-9０-９:：，。、\"\'\-—()（）]", "", r["title"] or "")[:10]  # v113：15→10，版本后缀不入键
+        if key in groups:
+            groups[key]["dup_count"] += 1
+            continue
+        item = {**dict(r), "local_ts": _cst(r["retrieved_at"])[6:], "dup_count": 1}
+        groups[key] = item
+        out.append(item)
         if len(out) >= limit:
             break
     return out
