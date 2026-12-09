@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from fastapi import Response, APIRouter, Depends, HTTPException
+from fastapi import Response, APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel
 
 from src.market_assistant import MODULE_VERSION
@@ -661,6 +661,18 @@ def register_assistant_routes(
         验签 TODO（MA_QQ_CALLBACK_VERIFY=1 时强制，当前默认放行=个人白名单场景）。"""
         import time as _time
         body = await request.json()
+        try:
+            from ..market_assistant import db as _ma_db
+            _c = _ma_db.open_db(db_file)
+            _c.execute("INSERT INTO audit_log(at, action, detail_json) VALUES(?, ?, ?)",
+                       (__import__("time").strftime("%Y-%m-%dT%H:%M:%S+08:00",
+                        __import__("time").localtime()),
+                        "qq_callback_received",
+                        json.dumps({"op": body.get("op"), "t": body.get("t")})[:300]))
+            _c.commit()
+            _c.close()
+        except Exception:
+            pass
         if not isinstance(body, dict):
             return {"op": 6}
         if body.get("op") == 13:      # 验证回调（URL 验证）
@@ -687,6 +699,12 @@ def register_assistant_routes(
             finally:
                 conn.close()
         return {"op": 0}
+
+
+    @app.post("/callback")
+    async def qq_callback_root(request: Request) -> dict:
+        """v139.4：QQ 平台回调根路径别名（caddy /callback* 免认证路直达 8899）。"""
+        return await qq_callback(request)
 
     @router.post("/issues")
     def create_issue(body: dict) -> dict:
@@ -717,7 +735,7 @@ def register_assistant_routes(
 
     @router.get("/outbox/pending")
     def outbox_pending(channel: str = "qq:ops", limit: int = 20,
-                       x_api_key: str = "") -> dict:
+                       x_api_key: str = Header(default="")) -> dict:
         """tradebot 拉取待投递消息（v101）：按渠道返回 pending 通知。"""
         if not _bot_authorized(x_api_key):
             from fastapi import HTTPException
@@ -733,7 +751,7 @@ def register_assistant_routes(
             conn.close()
 
     @router.post("/outbox/{notif_id}/delivered")
-    def outbox_delivered(notif_id: str, body: dict, x_api_key: str = "") -> dict:
+    def outbox_delivered(notif_id: str, body: dict, x_api_key: str = Header(default="")) -> dict:
         """tradebot 回写投递结果（v101）：sent / failed + 错误信息，防重复轰炸。"""
         if not _bot_authorized(x_api_key):
             from fastapi import HTTPException
@@ -754,7 +772,7 @@ def register_assistant_routes(
             conn.close()
 
     @router.post("/real-trades")
-    def real_trade_report(body: dict, x_api_key: str = "") -> dict:
+    def real_trade_report(body: dict, x_api_key: str = Header(default="")) -> dict:
         """tradebot 成交上报（v101，REAL-001/002）：自然语言解析后的结构化上报。
         client_report_id 幂等；status=pending_confirmation 待用户网页确认。"""
         if not _bot_authorized(x_api_key):
