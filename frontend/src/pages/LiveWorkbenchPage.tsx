@@ -257,7 +257,7 @@ export default function LiveWorkbenchPage() {
       )}
       {tab === "intel" && (
         <div className="max-w-3xl mx-auto">
-          <div className="flex gap-1 mb-4 border-b border-[#e8dcc8]">
+          <div className="flex gap-1 mb-4 border-b border-[#e8dcc8] sticky top-0 z-20" style={{ backgroundColor: "inherit" }}>
             {([["briefs","简报"],["cards","解读卡"],["signals","信号"],["issues","议题"],["hypotheses","假设"],["discovery","发现流"]] as [string,string][]).map(([id, label]) => (
               <button key={id} onClick={() => setIntelTab(id)}
                 className={"px-3 py-1.5 text-sm rounded-t " + (intelTab === id ? "bg-[#6b5d43] text-white" : "text-[#8a7d63] hover:bg-[#f5efe3]")}>
@@ -362,10 +362,12 @@ export default function LiveWorkbenchPage() {
               <div key={d.discovery_id} className="text-sm leading-6 py-1 border-b border-[#f5efe3]">
                 <span className="text-[#a2937c]">{d.local_ts}</span>{" "}
                 <span className={d.adapter_id === "l2_flash" ? "text-[#4a6d8c]" : "text-[#b06a2f]"}>{d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}</span>{" "}
-                {d.title}
+                {d.canonical_url ? <a href={d.canonical_url} target="_blank" rel="noreferrer" className="hover:underline">{d.title}</a> : d.title}
               </div>
             ))}
           </section>}
+          <button title="回到顶部" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            className="fixed bottom-6 right-6 z-30 w-10 h-10 rounded-full bg-[#6b5d43] text-white shadow-lg hover:bg-[#5a4d37] text-lg">↑</button>
         </div>
       )}
       {tab === "overview" && (

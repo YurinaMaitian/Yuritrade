@@ -87,23 +87,23 @@ def test_watcher_dryup_and_quiet_dedup(conn):
     for i in range(11):
         d = f"2026-11-{17+i:02d}"
         vol = 300 if i == 10 else 1000
-        for t in ("09:31:00", "09:32:00"):
+        for t in ("09:31:00", "09:32:00", "09:33:00"):
             conn.execute("INSERT INTO minute_bar(symbol,source,bar_end_ts,open,high,"
                          "low,close,volume,is_final)"
                          " VALUES('600176.SH','akshare_forward',?,'10','10.2','9.9',"
                          "'10.1',?,1)", (f"{d}T{t}", vol))
-    assert mf.watcher_tick(conn, "600176.SH", "2026-11-27T09:32:00") == "fired"
+    assert mf.watcher_tick(conn, "600176.SH", "2026-11-27T09:33:00") == "fired"
     ev = conn.execute("SELECT wake_reason FROM market_wake_event WHERE symbol='600176.SH'").fetchone()
     assert ev and ev[0] == "VOLUME_DRYUP"
-    for t in ("09:31:00", "09:32:00"):
+    for t in ("09:31:00", "09:32:00", "09:33:00"):
         conn.execute("INSERT INTO minute_bar(symbol,source,bar_end_ts,open,high,low,"
                      "close,volume,is_final) VALUES('600176.SH','akshare_forward',?,"
                      "'10','10.2','9.9','10.1',900,1)", (f"2026-11-28T{t}",))
     conn.execute("DELETE FROM market_wake_event")
     conn.execute("DELETE FROM audit_log WHERE action IN ('watcher_quiet','volume_dryup')")
-    assert mf.watcher_tick(conn, "600176.SH", "2026-11-28T09:32:00") == "quiet"
+    assert mf.watcher_tick(conn, "600176.SH", "2026-11-28T09:33:00") == "quiet"
     assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action='watcher_quiet'").fetchone()[0] == 1
-    mf.watcher_tick(conn, "600176.SH", "2026-11-28T09:33:00")
+    mf.watcher_tick(conn, "600176.SH", "2026-11-28T09:34:00")
     assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action='watcher_quiet'").fetchone()[0] == 1
 
 

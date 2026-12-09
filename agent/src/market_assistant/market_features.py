@@ -59,6 +59,13 @@ def watcher_tick(conn: sqlite3.Connection, symbol: str, ts: str,
     day = ts[:10]
     if _already_fired(conn, symbol, day):
         return "already_fired"
+    # v114.3：竞价豁免——当日 bar 数<3（含竞价首根）不评估，开盘第一根的
+    # 量比/枯竭统计意义不足（12-09 六票齐鸣 DRYUP 实案）
+    _nbars = conn.execute(
+        "SELECT COUNT(*) FROM minute_bar WHERE symbol=? AND is_final=1"
+        " AND bar_end_ts LIKE ?", (symbol, day + "%")).fetchone()[0]
+    if _nbars < 3:
+        return "warming"
     stats = rvol_cum(conn, symbol, ts)
     if stats["ratio"] is None:
         # 样本不足：每日至多一条 warming 审计（不刷屏），攒历史中

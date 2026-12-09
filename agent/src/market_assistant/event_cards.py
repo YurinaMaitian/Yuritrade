@@ -109,6 +109,11 @@ def pending_items(conn: sqlite3.Connection, limit: int) -> list:
         " FROM discovery_item d"
         " WHERE json_extract(d.triage,'$.deep_read_recommendation') = 1"
         " AND NOT EXISTS (SELECT 1 FROM event_card e WHERE e.discovery_id = d.discovery_id)"
+        # v139：24h 同标题已被消费过（已有卡）→ 不再出卡——二手转载不重复解读
+        " AND NOT EXISTS (SELECT 1 FROM event_card e2"
+        " JOIN discovery_item d2 ON d2.discovery_id = e2.discovery_id"
+        " WHERE d2.title = d.title"
+        " AND e2.created_at >= datetime('now','-1 day'))"
         " ORDER BY d.retrieved_at DESC LIMIT ?", (limit,)).fetchall()
 
 
