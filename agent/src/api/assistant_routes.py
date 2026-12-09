@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -78,7 +79,7 @@ def _handle_qq_event(conn, body: dict, target: str) -> None:
                            analyzer=_Az(conn, call_llm=_oc()),
                            msg_time=_msg_ts[:16])
     except Exception as exc:
-        conn.execute("INSERT INTO audit_log(at, action, detail_json) VALUES(?,?,?)",
+        conn.execute("INSERT INTO audit_log(at, actor, action, detail_json) VALUES(?,'qq',?,?)",
                      (_time.strftime("%Y-%m-%dT%H:%M:%S+08:00", _time.localtime()),
                       "qq_dialog_failed", json.dumps({"error": str(exc)[:200]})[:300]))
         conn.commit()
@@ -703,7 +704,7 @@ def register_assistant_routes(
         try:
             from ..market_assistant import db as _ma_db
             _c = _ma_db.open_db(db_file)
-            _c.execute("INSERT INTO audit_log(at, action, detail_json) VALUES(?, ?, ?)",
+            _c.execute("INSERT INTO audit_log(at, actor, action, detail_json) VALUES(?, 'qq', ?, ?)",
                        (__import__("time").strftime("%Y-%m-%dT%H:%M:%S+08:00",
                         __import__("time").localtime()),
                         "qq_callback_received",
