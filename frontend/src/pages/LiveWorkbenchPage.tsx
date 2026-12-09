@@ -153,6 +153,8 @@ export default function LiveWorkbenchPage() {
   const [account, setAccount] = useState("advisor_portfolio");
   const [chartSym, setChartSym] = useState("");
   const [chart, setChart] = useState<any>(null);
+  const [realOv, setRealOv] = useState<any>(null);
+  const [newPrincipal, setNewPrincipal] = useState("");
   const [seen, markSeen] = useSeen();
   const timer = useRef<any>(null);
 
@@ -164,6 +166,13 @@ export default function LiveWorkbenchPage() {
     return () => clearInterval(timer.current);
   }, []);
 
+  useEffect(() => {
+    if (account === "real") {
+      assistantApi.liveRealOverview?.().then(setRealOv).catch(() => {});
+    } else {
+      setRealOv(null);
+    }
+  }, [account, tab]);
   useEffect(() => {
     if (tab === "portfolio" && chartSym) {
       assistantApi.liveChart(chartSym, account).then(setChart).catch(() => setChart(null));
@@ -177,9 +186,13 @@ export default function LiveWorkbenchPage() {
   const paper = data.paper || { nav_curve: [], positions: [], recent_fills: [] };
   const board = data.board || { theses: [], pinned_notes: [], premarket: [] };
   const isReal = account === "real";
-  const initCash = Number(paper.initial_cash || 100000);
-  const lastNav = paper.nav_curve?.length ? Number(paper.nav_curve[paper.nav_curve.length - 1].nav) : null;
-  const pnl = lastNav !== null ? ((lastNav - initCash) / initCash * 100) : null;
+  const initCash = isReal ? Number(realOv?.principal || 100000)
+                          : Number(paper.initial_cash || 100000);
+  const lastNav = isReal ? Number(realOv?.total_asset || 0)
+                : paper.nav_curve?.length ? Number(paper.nav_curve[paper.nav_curve.length - 1].nav) : null;
+  const pnl = (!isReal && lastNav !== null) ? ((lastNav - initCash) / initCash * 100) : null;
+  const realCash = isReal ? Number(realOv?.cash || 0) : null;
+  const realMv = isReal ? Number(realOv?.market_value || 0) : null;
   const pieItems = (paper.positions || []).map((p: any) => ({
     label: p.symbol, value: Number(p.quantity) * Number(p.cost_price) || 0,
   }));
@@ -637,6 +650,18 @@ export default function LiveWorkbenchPage() {
               <NavCurve points={paper.nav_curve} h={160} />
             </div>
             <div className={card}>
+              {isReal && (
+                <div className="flex items-center gap-1 mt-1 mb-1">
+                  <input value={newPrincipal} onChange={(e) => setNewPrincipal(e.target.value)}
+                    placeholder="本金金额" className="text-xs px-2 py-1 rounded border border-[#d8cdb8] bg-white w-24" />
+                  <button onClick={() => {
+                    const v = newPrincipal.trim();
+                    if (!v) return;
+                    assistantApi.liveSetPrincipal?.(v).then(() => { setMsg("本金已更新"); setNewPrincipal(""); load(); }).catch((e) => setMsg(String(e)));
+                  }} className="text-xs px-2 py-1 rounded bg-[#6b5d43] text-white hover:bg-[#5a4d37]">设本金</button>
+                  <span className="text-xs text-[#a2937c]">现金 ¥{realCash !== null ? fmt(realCash) : "—"} · 市值 ¥{realMv !== null ? fmt(realMv) : "—"}</span>
+                </div>
+              )}
               <strong className="text-[13px]">持仓分布</strong>
               <div className="mt-3">
                 {pieItems.length === 0

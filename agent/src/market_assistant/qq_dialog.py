@@ -187,18 +187,25 @@ def handle_message(conn, text, reply, analyzer=None, actor="qq",
         if t == "record":
             if _apply_record(conn, routed.get("record") or {}, msg_time, reply, text):
                 return "report"
-            if ans:                     # v150：校验失败→回路由生成的反问，不硬 fallback
-                reply("Trader", ans[:800])
-                return "chat"
+            # v151：校验失败绝不回 LLM 的 answer（它可能谎称"已记录"）——
+            # 用系统自己的反问，并如实说明未入库
+            reply("Trader", "这笔我还没能入库——" + (ans[:200] if ans else "")
+                  + "\n（入库需要：6 位代码或我认识的名称 + 买入/卖出 + 股数）")
+            return "chat"
         elif t == "update":
             if _apply_update(conn, routed.get("update") or {}, reply):
                 return "update"
             if ans:
                 reply("Trader", ans[:800])
                 return "chat"
-        elif t in ("strategy", "scenario") and ans:
-            reply("Trader", ans[:800])
-            return "chat"
+        elif t in ("strategy", "scenario"):
+            # v151：走势/策略问题走 trader_ask 真剧本（三情形+环境行），
+            # 不信路由 answer 的车轱辘话
+            out2 = _ask(conn, analyzer, text[:400])
+            a2 = (out2.get("answer") or ans or "")[:900]
+            if a2:
+                reply("Trader", a2)
+                return "chat"
         elif ans:
             reply("Trader", ans[:800])
             return "chat"

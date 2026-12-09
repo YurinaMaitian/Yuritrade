@@ -113,7 +113,7 @@ def test_brief_enqueue_and_dedupe(env, monkeypatch):
     conn, eng, ana, lr = env
     import src.market_assistant.notifications.outbox as ob_mod
     monkeypatch.setattr(ob_mod, "push_enabled", lambda p: True)
-    conn.execute("INSERT INTO discovery_item (id) VALUES ('x1')")
+    conn.execute("INSERT INTO discovery_item (id, adapter_id, retrieved_at) VALUES ('x1', 'l2_flash', '2026-12-07T02:20:00')")
     conn.commit()
     nid = lr.maybe_brief("2026-12-07T10:30:00+08:00")
     assert nid
@@ -127,6 +127,8 @@ def test_brief_off_slot_and_evening(env, monkeypatch):
     import src.market_assistant.notifications.outbox as ob_mod
     monkeypatch.setattr(ob_mod, "push_enabled", lambda p: True)
     assert lr.maybe_brief("2026-12-07T16:00:00+08:00") is None       # 盘后非简报时段
+    conn.execute("INSERT INTO discovery_item (id, adapter_id, retrieved_at) VALUES ('eve1', 'l2_flash', '2026-12-07T13:20:00')")
+    conn.commit()
     assert lr.maybe_brief("2026-12-07T21:00:00+08:00")              # 21:00 复盘版
 
 def test_env_toggles(tmp_path, monkeypatch):
@@ -146,4 +148,6 @@ def test_env_toggles(tmp_path, monkeypatch):
     assert lr.maybe_brief("2026-12-07T10:30:00+08:00") is None       # :30 不在 15,45
     import src.market_assistant.notifications.outbox as ob_mod
     monkeypatch.setattr(ob_mod, "push_enabled", lambda p: True)
+    conn.execute("INSERT INTO discovery_item (id, adapter_id, retrieved_at) VALUES ('env1', 'l2_flash', '2026-12-07T02:30:00')")
+    conn.commit()
     assert lr.maybe_brief("2026-12-07T10:45:00+08:00")              # :45 触发

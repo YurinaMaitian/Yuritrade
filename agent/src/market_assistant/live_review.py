@@ -353,6 +353,19 @@ class LiveReview:
         return Analyzer(self.conn, call_llm=openai_compatible_client(),
                         model_env="CANDIDATE_ANALYST_MODEL")
 
+    def maybe_rss(self, now_iso: str):
+        """v152：RSS 一手源轮询（10 分钟门，幂等）。配置 RSS_FEEDS / RSSHUB_*。"""
+        slot = self._cst(now_iso)
+        if int(slot[14:16]) % 10 != 0:
+            return None
+        from . import rss_poller as _rp
+        try:
+            return _rp.poll(self.conn)
+        except Exception as exc:
+            audit(self.conn, "rss_poll_failed", actor="live_review",
+                  detail={"error": str(exc)[:160]})
+            return None
+
     def maybe_preopen(self, now_iso: str):
         """盘前架构（v122）：8:30 槽建 digest（幂等）；9:00 槽深研（仅 preopen 模式）。"""
         slot = self._cst(now_iso)

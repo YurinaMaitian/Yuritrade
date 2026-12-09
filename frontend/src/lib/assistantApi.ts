@@ -71,6 +71,11 @@ export const assistantApi = {
     req<{ note_id: string }>("/live/notes", {
       method: "POST", body: JSON.stringify(body),
     }),
+  liveRealOverview: () => req<any>("/real/overview"),
+  liveSetPrincipal: (principal: string) =>
+    req<{ principal: string }>("/real/principal", {
+      method: "POST", body: JSON.stringify({ principal }),
+    }),
   liveCreateIssue: (body: { title: string; seed_card_id?: string; symbol?: string }) =>
     req<{ issue_id: string }>("/issues", {
       method: "POST", body: JSON.stringify(body),

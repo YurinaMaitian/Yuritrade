@@ -774,6 +774,20 @@ def register_assistant_routes(
         return await qq_callback(request)
 
 
+
+    @router.post("/real/principal")
+    def real_set_principal(body: dict) -> dict:
+        """设置真实账户本金（v151）。"""
+        from ..market_assistant import real_account as _ra
+        conn = ma_db.open_db(db_file)
+        try:
+            p = _ra.set_principal(conn, (body or {}).get("principal", ""), actor="web")
+            return {"principal": p}
+        except ValueError as exc:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail=str(exc))
+        finally:
+            conn.close()
     @router.get("/real/overview")
     def real_overview() -> dict:
         """真实账户总览（v150）：本金/现金/持仓聚合。本金经 QQ 对话或 system_metric 设置。"""
