@@ -773,6 +773,16 @@ def register_assistant_routes(
         """v139.4：QQ 平台回调根路径别名（caddy /callback* 免认证路直达 8899）。"""
         return await qq_callback(request)
 
+
+    @router.get("/real/overview")
+    def real_overview() -> dict:
+        """真实账户总览（v150）：本金/现金/持仓聚合。本金经 QQ 对话或 system_metric 设置。"""
+        from ..market_assistant import real_account as _ra
+        conn = ma_db.open_db(db_file)
+        try:
+            return _ra.overview(conn)
+        finally:
+            conn.close()
     @router.post("/issues")
     def create_issue(body: dict) -> dict:
         """议题人工立项（v117a）：情报 Tab"➕立项"入口。

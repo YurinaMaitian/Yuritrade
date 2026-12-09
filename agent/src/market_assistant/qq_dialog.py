@@ -67,6 +67,13 @@ def _route(conn, analyzer, text, msg_time, recent_ctx):
 
 def _apply_record(conn, rec, msg_time, reply, raw_text):
     code6 = (rec.get("symbol") or "").strip()
+    # v150：名称模糊匹配（"科创半导体etf华夏"→instrument 里查代码）
+    if not re.fullmatch(r"[0-9]{6}", code6):
+        row = conn.execute(
+            "SELECT code6 FROM instrument WHERE name LIKE ? LIMIT 1",
+            (f"%{code6[:8]}%",)).fetchone()
+        if row:
+            code6 = row["code6"]
     side = (rec.get("side") or "").strip().lower()
     qty = rec.get("quantity")
     if not (re.fullmatch(r"[0-9]{6}", code6) and side in ("buy", "sell")
@@ -162,6 +169,16 @@ def handle_message(conn, text, reply, analyzer=None, actor="qq",
         reply("成交确认", ref + (" 已确认入账。" if ok else " 不在待确认状态。"))
         audit(conn, "qq_confirm_fill", actor="qq_dialog", detail={"ref": ref, "ok": ok})
         return "confirm"
+    # v150：本金设置（确定性）——"本金 100000" / "设置本金 100000"
+    m_p = re.match(r"^(?:设置本金|本金改为|本金)\s*(\d{4,7})$", text)
+    if m_p:
+        from . import real_account as _ra
+        try:
+            p = _ra.set_principal(conn, m_p.group(1), actor=actor)
+            reply("本金设置", f"真实账户本金已设为 ¥{p}，现金与收益口径即刻生效。")
+        except ValueError as exc:
+            reply("本金设置", str(exc))
+        return "principal"
     # LLM 路由（小模型不稳时的兜底链：schema 校验 → 确定性校验 → 正则旧路 → 反问）
     routed = _route(conn, analyzer, text, msg_time, "") if analyzer is not None else None
     if routed:
@@ -170,9 +187,15 @@ def handle_message(conn, text, reply, analyzer=None, actor="qq",
         if t == "record":
             if _apply_record(conn, routed.get("record") or {}, msg_time, reply, text):
                 return "report"
+            if ans:                     # v150：校验失败→回路由生成的反问，不硬 fallback
+                reply("Trader", ans[:800])
+                return "chat"
         elif t == "update":
             if _apply_update(conn, routed.get("update") or {}, reply):
                 return "update"
+            if ans:
+                reply("Trader", ans[:800])
+                return "chat"
         elif t in ("strategy", "scenario") and ans:
             reply("Trader", ans[:800])
             return "chat"
