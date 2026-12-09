@@ -81,6 +81,8 @@ def _handle_qq_event(conn, body: dict, target: str) -> None:
     from ..market_assistant import qq_dialog as _qd
     from ..market_assistant.llm.analyzer import Analyzer as _Az
     from ..market_assistant.llm.client import openai_compatible_client as _oc
+    from ..market_assistant.notifications.qq_openapi_sender import \
+        make_qq_openapi_sender   # v144c：模块级处理器需函数内导入（原 import 在端点函数内）
     try:
         sender = make_qq_openapi_sender(
             _os.environ.get("QQ_APP_ID", ""), _os.environ.get("QQ_APP_SECRET", ""),
