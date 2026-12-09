@@ -38,8 +38,11 @@ class _TokenCache:
                 return self._token
             payload = json.dumps({"appId": app_id,
                                   "clientSecret": secret}).encode()
+            # v149：token 端点是 bots.qq.com（独立于业务域名）——原来拼 api_base
+            # 得 api.sgroup.qq.com/app/getAppAccessToken → 404，sender 自 v14 起
+            # 从未取到 token，QQ 推送从未真正工作过（今天全靠 tradebot 自带正确实现）
             req = urllib.request.Request(
-                f"{api_base}/app/getAppAccessToken", data=payload,
+                "https://bots.qq.com/app/getAppAccessToken", data=payload,
                 headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=15) as r:
                 out = json.loads(r.read())
