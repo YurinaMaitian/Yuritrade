@@ -429,9 +429,14 @@ class LiveReview:
         from .notifications.outbox import enqueue
         from . import triage as _triage
         _triage.ensure_columns(self.conn)
+        # v142：增量窗——只取距本槽 45 分钟内的发现（此前无时间窗：每槽都重总结
+        # 早盘同一批消息，09:30→11:00 内容复读实案）
+        from datetime import datetime as _dt, timedelta as _td
+        _since = (_dt.fromisoformat(slot) - _td(hours=8, minutes=45)).strftime("%Y-%m-%dT%H:%M:%S")
         base = ("SELECT route_id, title, json_extract(triage,'$.importance') AS imp,"
                 " json_extract(triage,'$.relevance') AS rel FROM discovery_item"
                 " WHERE adapter_id IN ('l2_flash','dailyhot')"
+                " AND retrieved_at >= ?"
                 " AND (filter_flags IS NULL OR filter_flags NOT LIKE '%\"blocked\":1%') ")
         # v76（v71 最薄切片）：importance 优先排序（critical>high>medium>low），组内时间倒序；
         # JSON1 不可用时优雅回退纯时间序
@@ -439,16 +444,20 @@ class LiveReview:
                  " WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,"
                  " retrieved_at DESC LIMIT 15")
         try:
-            items = self.conn.execute(base + order).fetchall()
+            items = self.conn.execute(base + order, (_since,)).fetchall()
         except sqlite3.OperationalError:
-            items = self.conn.execute(base + "ORDER BY retrieved_at DESC LIMIT 15").fetchall()
+            items = self.conn.execute(base + "ORDER BY retrieved_at DESC LIMIT 15", (_since,)).fetchall()
         # v69：原文全量进 prompt（此前截 60 字只剩标题骨架）；importance/relevance 标注随行
         def _tag(r):
             t = f"{r['imp'] or ''}"
             if r["rel"]:
                 t += "·持仓相关"
             return f"[{r['route_id']}·{t}]" if t.strip("·") else f"[{r['route_id']}]"
-        lines = "\n".join(f"- {_tag(r)} {r['title']}" for r in items) or "- 无"
+        if not items:
+            audit(self.conn, "brief_no_new_items", actor="live_review",
+                  detail={"slot": slot})
+            return None   # v142：窗口内无新发现——安静跳过，不复读旧闻
+        lines = "\n".join(f"- {_tag(r)} {r['title']}" for r in items)
         # v83：简报引用最新解读卡（前置 3 张，不重复占条目名额）
         try:
             from . import event_cards as _ec
@@ -470,7 +479,9 @@ class LiveReview:
             "房地产发展新模式基础制度平稳落地等实际要点）；\n"
             "   - why：为什么重要（影响链条：谁受益/谁承压，与当前市场的关系）；\n"
             "   - watch：接下来盯什么。\n"
-            "2) 无实质内容的娱乐/社会条目直接忽略；主题数 ≤8。\n"
+            "2) 无实质内容的娱乐/社会条目直接忽略；主题数 ≤5；\n"
+            "3) 篇幅纪律：总览 ≤60 字；what ≤100 字（保留主体+数字）；"
+            "why ≤80 字；watch ≤40 字。宁可少主题不可超字数。\n"
             "快讯原文：\n" + lines +
             f"\n当日策略漏斗：{ftxt}\n"
             "输出 JSON：{\"overall\":\"一句话总览\",\"themes\":["
@@ -491,7 +502,7 @@ class LiveReview:
             out = result.structured or {}
             themes = out.get("themes") or []
             lines_out = [f"总览：{str(out.get('overall', '')).strip()}"]
-            for th in themes[:8]:
+            for th in themes[:5]:
                 if not isinstance(th, dict):
                     continue
                 seg = f"\n■ {str(th.get('theme', '')).strip()}：{str(th.get('what', '')).strip()}"
