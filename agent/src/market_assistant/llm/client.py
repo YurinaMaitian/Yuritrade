@@ -64,6 +64,10 @@ def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]
                      "STRONG_MODEL": "REVIEWER_STRONG_MODEL",
                      "TRADER_MODEL": "TRADER_FAST_MODEL",
                      "REVIEWER_MODEL": "REVIEWER_STRONG_MODEL",
+                     # 反向兜底：生产传新名、用户只配 legacy 时也work（v134.1）
+                     "CHEAP_WORKER_MODEL": "CHEAP_MODEL",
+                     "TRADER_FAST_MODEL": "TRADER_MODEL",
+                     "REVIEWER_STRONG_MODEL": "REVIEWER_MODEL",
                      # v129：候选深研独立角色，未配置时落回 cheap 链
                      "CANDIDATE_ANALYST_MODEL": "CHEAP_WORKER_MODEL"}
 

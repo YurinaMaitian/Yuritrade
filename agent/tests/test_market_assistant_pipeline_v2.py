@@ -97,7 +97,7 @@ def test_event_scan_hit_and_order(conn):
     conn.commit()
     acct = PaperAccount("t", Decimal("100000"))
     eng = BrokerEngine(acct, order_ttl_minutes=15)
-    r = ER.scan(conn, day="2026-12-08", engine=eng)
+    r = ER.scan(conn, day="2026-12-08", engine=eng, now_iso="2026-12-08T10:00:00+08:00")
     assert r["hits"] == 1 and len(eng.account.orders) == 1
 
 

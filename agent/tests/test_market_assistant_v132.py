@@ -53,8 +53,7 @@ def test_sector_fill_with_stub_akshare(conn, monkeypatch):
 
 
 def test_env_line(conn):
-    conn.execute("INSERT INTO instrument(symbol,code6,name,exchange,is_etf,is_st,list_status,sector)"
-                 " VALUES('600176.SH','600176','中国巨石','SH',0,0,'L','建材')")
+    conn.execute("UPDATE instrument SET sector='建材' WHERE symbol='600176.SH'")
     for d, cl in [("2026-12-07", "1"), ("2026-12-08", "2")]:
         conn.execute("INSERT INTO minute_bar(symbol,source,bar_end_ts,open,high,low,close,volume,is_final)"
                      " VALUES('399006.SZ','idx',?,'2','2','2',?,5000,1)", (d + "T15:00:00", cl))

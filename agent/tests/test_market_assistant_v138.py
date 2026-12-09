@@ -19,7 +19,7 @@ FUNNEL = """CREATE TABLE strategy_funnel_daily(day TEXT, strategy_id TEXT, symbo
 
 
 def _mk(tmp_path, vol_tail=300, spike=True, hour=9):
-    c = sqlite3.connect(tmp_path / "t.db")
+    c = sqlite3.connect(tmp_path / f"t_{hour}_{vol_tail}_{spike}.db")
     c.row_factory = sqlite3.Row
     c.executescript(MB)
     c.executescript(FUNNEL)

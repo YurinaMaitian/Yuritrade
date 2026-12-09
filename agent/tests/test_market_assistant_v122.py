@@ -95,7 +95,7 @@ def test_digest_for_symbol(tmp_path):
 
 def test_deep_research_consumes_digest(tmp_path):
     c = _mk(tmp_path)
-    premarket.build_digest(c, _Az(THEMES))
+    premarket.build_digest(c, _Az(THEMES), day="2026-12-08")
     az = _Az([])
     out = nightly_screen.deep_research(c, az, "2026-12-08", 20)
     assert out["deep_done"] == 1

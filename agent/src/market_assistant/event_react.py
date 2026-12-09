@@ -26,7 +26,8 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def scan(conn: sqlite3.Connection, day: str = None, top: int = 50, engine=None) -> dict:
+def scan(conn: sqlite3.Connection, day: str = None, top: int = 50, engine=None,
+         now_iso: str = None) -> dict:
     ensure_tables(conn)
     if day is None:
         day = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
@@ -65,7 +66,8 @@ def scan(conn: sqlite3.Connection, day: str = None, top: int = 50, engine=None) 
              matched["rank"], datetime.now(timezone.utc).isoformat()))
         if cur.rowcount:
             hits += 1
-            now_local = datetime.now(timezone(timedelta(hours=8))).isoformat()
+            # v114.1：now_iso 可注入——历史/回放日不偷墙钟（12-09 时钟滚零点实案）
+            now_local = (now_iso or datetime.now(timezone(timedelta(hours=8))).isoformat())[:16]
             try:
                 from .market_watch import MarketWatcher, WakeEvent
                 MarketWatcher(conn, run_id="live").emit(WakeEvent(
