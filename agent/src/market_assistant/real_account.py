@@ -36,7 +36,7 @@ def _has(conn: sqlite3.Connection, table: str) -> bool:
 def get_principal(conn: sqlite3.Connection) -> str:
     try:
         row = conn.execute(
-            "SELECT value_json FROM system_metric WHERE name='real_principal'").fetchone()
+            "SELECT value_json FROM system_metric WHERE name='real_principal' ORDER BY at DESC LIMIT 1").fetchone()
         if row:
             return str(json.loads(row[0] or "{}").get("principal", _DEFAULT_PRINCIPAL))
     except sqlite3.Error:
@@ -48,8 +48,10 @@ def set_principal(conn: sqlite3.Connection, principal, actor: str = "user") -> s
     p = str(principal)
     if not p.isdigit() or int(p) <= 0:
         raise ValueError("本金必须是正整数")
+    # v157：PK 是 (name, at)，时间戳作 at 会让 OR REPLACE 永不命中——每次 set 插新行，
+    # 而 get 无 ORDER BY 拿到的是首行（第一次设的值）。改为固定 at='default' 真单行 upsert。
     conn.execute("INSERT OR REPLACE INTO system_metric(name, at, value_json) VALUES(?,?,?)",
-                 ("real_principal", datetime.now(timezone.utc).isoformat(),
+                 ("real_principal", "default",
                   json.dumps({"principal": p})))
     conn.commit()
     audit(conn, "real_principal_set", actor="real_account",

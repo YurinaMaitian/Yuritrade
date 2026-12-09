@@ -158,21 +158,24 @@ export default function LiveWorkbenchPage() {
   const [seen, markSeen] = useSeen();
   const timer = useRef<any>(null);
 
-  const load = () =>
+  const refreshRealOv = () => {
+    if (account === "real") {
+      assistantApi.liveRealOverview?.().then(setRealOv).catch(() => {});
+    } else {
+      setRealOv(null);
+    }
+  };
+  const load = () => {
     assistantApi.liveDashboard().then((d) => setData(d)).catch((e) => setErr(String(e)));
+    refreshRealOv();
+  };
   useEffect(() => {
     load();
     timer.current = setInterval(load, 8000);
     return () => clearInterval(timer.current);
   }, []);
 
-  useEffect(() => {
-    if (account === "real") {
-      assistantApi.liveRealOverview?.().then(setRealOv).catch(() => {});
-    } else {
-      setRealOv(null);
-    }
-  }, [account, tab]);
+  useEffect(() => { refreshRealOv(); }, [account, tab]);
   useEffect(() => {
     if (tab === "portfolio" && chartSym) {
       assistantApi.liveChart(chartSym, account).then(setChart).catch(() => setChart(null));
@@ -193,8 +196,11 @@ export default function LiveWorkbenchPage() {
   const pnl = (!isReal && lastNav !== null) ? ((lastNav - initCash) / initCash * 100) : null;
   const realCash = isReal ? Number(realOv?.cash || 0) : null;
   const realMv = isReal ? Number(realOv?.market_value || 0) : null;
-  const pieItems = (paper.positions || []).map((p: any) => ({
-    label: p.symbol, value: Number(p.quantity) * Number(p.cost_price) || 0,
+  const realPositions = isReal ? (realOv?.positions || []) : [];
+  const viewPositions = isReal ? realPositions : (paper.positions || []);
+  const pieItems = viewPositions.map((p: any) => ({
+    label: p.symbol,
+    value: Number(p.market_value ?? (Number(p.quantity) * Number(p.cost_price || p.avg_cost || 0))) || 0,
   }));
 
   const card = "rounded-xl bg-[#faf6ef] p-4 dark:bg-[#2a251e] min-w-0";
@@ -236,10 +242,12 @@ export default function LiveWorkbenchPage() {
             </button>
           ))}
         </div>
+        {!isReal && (
         <button onClick={() => setShowReset(true)}
           className="rounded border border-[#e8dcc8] px-2 py-1 text-[13px] text-[#b0452e] hover:bg-[#fde8e8]">
           重置模拟仓…
         </button>
+      )}
       </div>
 
       {tab === "audit" && (
@@ -665,25 +673,25 @@ export default function LiveWorkbenchPage() {
               <strong className="text-[13px]">持仓分布</strong>
               <div className="mt-3">
                 {pieItems.length === 0
-                  ? <div className="text-[12px] text-[#a2937c] py-6 text-center">空仓{cashNote(paper)}</div>
+                  ? <div className="text-[12px] text-[#a2937c] py-6 text-center">空仓{isReal ? `（现金 ¥${fmt(realOv?.cash ?? 0)}）` : cashNote(paper)}</div>
                   : <Pie items={pieItems} />}
               </div>
-              <div className="text-xs text-[#a2937c] mt-2">现金 ¥{fmt(paper.cash)}</div>
+              <div className="text-xs text-[#a2937c] mt-2">现金 ¥{fmt(isReal ? (realOv?.cash ?? 0) : paper.cash)}</div>
             </div>
           </div>
 
           <div className={`${card}`}>
             <strong className="text-[13px]">持仓明细 & K 线</strong>
-            {paper.positions?.length === 0
+            {viewPositions.length === 0
               ? <div className="text-[12px] text-[#a2937c] mt-2">暂无持仓{isReal ? "（上报成交后显示）" : ""}</div>
               : (
                 <div className="mt-2">
                   <table className="w-full text-[12px]">
                     <thead><tr className="text-[#a2937c] text-left">
                       <th className="py-1">标的</th><th>数量</th><th>成本</th><th>买入日</th><th>K线</th></tr></thead>
-                    <tbody>{paper.positions.map((p: any, i: number) => (
+                    <tbody>{viewPositions.map((p: any, i: number) => (
                       <tr key={i} className="border-t border-[#e8dcc8]">
-                        <td className="py-1">{p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.cost_price}</td><td>{p.acquired_date}</td>
+                        <td className="py-1">{p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.cost_price ?? p.avg_cost ?? "—"}</td><td>{p.acquired_date ?? "—"}</td>
                         <td><button onClick={() => setChartSym(p.symbol)}
                           className={`rounded px-2 py-0.5 text-[13px] ${chartSym === p.symbol ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>看图</button></td>
                       </tr>))}
@@ -700,7 +708,7 @@ export default function LiveWorkbenchPage() {
             {chartSym && !chart && <div className="text-[12px] text-[#a2937c] mt-2">加载 {chartSym} K 线中…</div>}
           </div>
 
-          {paper.recent_fills?.length > 0 && (
+          {!isReal && paper.recent_fills?.length > 0 && (
             <div className={card}>
               <strong className="text-[13px]">成交记录（最近 {paper.recent_fills.length} 笔）</strong>
               <div className="max-h-52 overflow-y-auto mt-2">
