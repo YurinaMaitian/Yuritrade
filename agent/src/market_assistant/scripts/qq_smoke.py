@@ -1,5 +1,6 @@
-"""QQ 冒烟 v4（v139.3）：带真实 msg_id 发送。先有人跟机器人说话（私聊发一条/
-群里@或发言），后端回调缓存 msg_id 后，本脚本才能发成功。"""
+"""QQ 冒烟 v5（v139.5）：主动消息=不带 msg_id/msg_seq（官方定义）。
+失败对照：40034105=用户关了"允许主动消息"或机器人无主动权限（群设置里开"主动发言"）；
+40011000=payload 里还混着 msg_seq 等被动字段（本脚本不会）；11294=未加好友/不同群。"""
 import json, os, sys, time, urllib.request
 
 
@@ -14,19 +15,6 @@ def _post(url, payload, token=None):
             return r.status, json.loads(r.read().decode() or "{}")
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read().decode() or "{}")
-
-
-def _cached_msg_id(oid):
-    import sqlite3
-    db = os.environ.get("MA_DB", "/home/minds/yuritrade-data/assistant.db")
-    try:
-        c = sqlite3.connect(db)
-        row = c.execute("SELECT value_json FROM system_metric WHERE name=?",
-                        (f"qq_msg_id:{oid}",)).fetchone()
-        c.close()
-        return json.loads(row[0]).get("msg_id") if row else None
-    except Exception:
-        return None
 
 
 def main():
@@ -48,19 +36,15 @@ def main():
     for path, oid, name in targets:
         if not oid:
             print("[SKIP]", name); continue
-        mid = _cached_msg_id(oid)
-        if not mid:
-            print("[SKIP] %s：无缓存 msg_id——先在 QQ 私聊机器人/群里发言，"
-                  "等 /qq/callback 缓存后再测" % name)
-            continue
-        payload = {"content": "【冒烟】Yuritrade → " + name, "msg_type": 0,
-                   "msg_seq": int(time.time() * 1000), "msg_id": mid}
+        payload = {"content": "【冒烟】Yuritrade 主动消息测试 → " + name, "msg_type": 0}
         code, resp = _post("https://api.sgroup.qq.com/v2/%s/%s/messages" % (path, oid),
                            payload, token)
         ok = code == 200
         print("[%s] %s：HTTP %s %s" % ("OK " if ok else "FAIL", name, code,
                                        json.dumps(resp, ensure_ascii=False)[:180]))
         fails += 0 if ok else 1
+    print("诊断：40034105=主动消息权限/用户在客户端关闭了允许主动｜11294=未加好友或不同群｜"
+          "40011000=payload 混了被动字段")
     return 1 if fails else 0
 
 

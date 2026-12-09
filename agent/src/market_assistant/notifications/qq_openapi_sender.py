@@ -66,8 +66,10 @@ def make_qq_openapi_sender(app_id: str | None = None, secret: str | None = None,
         if not (_app and _sec and _oid):
             return False
         content = f"{title}\n{body}" if body else title
-        msg = {"content": content, "msg_type": 0, "msg_seq": int(time.time() * 1000)}
-        # v139.3：QQ v2 /messages 为被动回复端点——带缓存的真实 msg_id 才发得出
+        # v139.5：主动消息=不带 msg_id（官方定义）——且不带 msg_seq！
+        # msg_seq 是"与 msg_id 联合使用"的被动字段，主动消息带它会 40011000 请求数据异常
+        msg = {"content": content, "msg_type": 0}
+        # 有缓存的真实 msg_id 则升级为主动+序号（被动回复，60min 窗口，不占主动配额）
         try:
             from ..db import open_db as _odb
             from pathlib import Path as _P
@@ -79,6 +81,8 @@ def make_qq_openapi_sender(app_id: str | None = None, secret: str | None = None,
             _c.close()
             if _row:
                 msg["msg_id"] = json.loads(_row[0] or "{}").get("msg_id", "")
+                if msg["msg_id"]:
+                    msg["msg_seq"] = int(time.time() * 1000) % 100000
         except Exception:
             pass
         data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
