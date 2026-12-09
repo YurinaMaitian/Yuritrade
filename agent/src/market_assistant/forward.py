@@ -83,11 +83,50 @@ class ForwardRunner:
             for se in self._strategy_engines.values():
                 for sym, b in bars.items():
                     se.on_bar(b, day)
+        # v138b：盘中支撑失效退出接线——每 bar 对策略账户持仓查锚（入场计划失效价，
+        # 缺失退回成本价），跌破即 intraday_break_check 出仓（T+1 可卖约束在函数内）
+        if getattr(self, "_strategy_engines", None):
+            from .strategy_exit_monitor import _lots, intraday_break_check
+            from decimal import Decimal as _D
+            for _sid, _se in self._strategy_engines.items():
+                for _lot in _lots(_se):
+                    try:
+                        _anchor = None
+                        try:
+                            _row = self.conn.execute(
+                                "SELECT ep.invalidation_price_raw FROM paper_order o"
+                                " JOIN entry_plan ep ON ep.signal_id=o.signal_id"
+                                " WHERE o.account_id=? AND o.symbol=? AND o.side='buy'"
+                                " ORDER BY o.created_at DESC LIMIT 1",
+                                (_sid, _lot.symbol)).fetchone()
+                            if _row and _row[0]:
+                                _anchor = _D(str(_row[0]))
+                        except sqlite3.Error:
+                            _anchor = None
+                        if _anchor is None and getattr(_lot, "cost_price", None):
+                            _anchor = _D(str(_lot.cost_price))
+                        if _anchor is None:
+                            continue
+                        _dbars = [
+                            (getattr(b, "source_ts", b[0] if isinstance(b, tuple) else ""),
+                             getattr(b, "low", b[1] if isinstance(b, tuple) else None),
+                             getattr(b, "is_final", True))
+                            for b in self._day_bars.get(_lot.symbol, [])
+                        ]
+                        intraday_break_check(
+                            _se, _lot.symbol, _anchor, _D("0.5"),
+                            _dbars, now_iso, conn=self.conn)
+                    except Exception as exc:
+                        audit(self.conn, "intraday_break_failed", actor="forward",
+                              detail={"strategy": _sid, "symbol": _lot.symbol,
+                                      "error": str(exc)[:160]})
         # v79 盘中特征：同 bar 驱动 VOLUME_ANOMALY 唤醒（确定性；样本不足记 warming 攒历史）
         from . import market_features as _mf
+        from . import morning_spike as _msp   # v138：早盘急拉影子（不下单）
         for sym, b in bars.items():
             try:
                 _mf.watcher_tick(self.conn, sym, b.source_ts)
+                _msp.check(self.conn, sym, b.source_ts)   # v138 正位（此前误插 except 内）
             except Exception as exc:
                 audit(self.conn, "watcher_tick_failed", actor="forward",
                       detail={"symbol": sym, "error": str(exc)[:160]})

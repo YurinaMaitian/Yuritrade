@@ -99,6 +99,7 @@ def main() -> None:
                         review.maybe_triage(now)      # v97：影子分诊（MA_TRIAGE_LLM=1 开）
                     review.maybe_brief(now)
                     review.maybe_issue_summaries(now)  # v117c-1：议题滚动摘要日刷
+                    review.maybe_position_guard(now)   # v136：手动持仓成本下浮护栏
                     review.maybe_preopen(now)   # v122：盘前整合 8:30 / 深研 9:00
                     candidate_hot_reload(conn, symbols, _reload_state, now)  # v123：9:05 候选热加载
                 except Exception as exc:

@@ -19,6 +19,8 @@ from .db import audit
 HISTORY_DAYS = int(os.environ.get("MA_WATCHER_HISTORY_DAYS", "20"))
 MIN_SAMPLES = int(os.environ.get("MA_WATCHER_MIN_SAMPLES", "5"))
 THRESHOLD = float(os.environ.get("MA_WATCHER_RVOL_THRESHOLD", "3.0"))
+# v131：异常安静反向门（急跌后缩量的枯竭信号）+ quiet 留痕
+QUIET_THRESHOLD = float(os.environ.get("MA_WATCHER_QUIET_THRESHOLD", "0.5"))
 
 
 def rvol_cum(conn: sqlite3.Connection, symbol: str, ts: str,
@@ -78,4 +80,29 @@ def watcher_tick(conn: sqlite3.Connection, symbol: str, ts: str,
                       "today_cum": stats["today_cum"], "samples": stats["samples"],
                       "day": day})
         return "fired"
+    if stats["ratio"] <= QUIET_THRESHOLD:
+        # v131：恐慌后异常安静（缩量枯竭）——同样唤醒，风险与机会由审议裁决
+        from .market_watch import MarketWatcher, WakeEvent
+        watcher = MarketWatcher(conn, run_id="live")
+        watcher.emit(WakeEvent(symbol, "watcher", "VOLUME_DRYUP", ts,
+                               f"{symbol}|watcher|VOLUME_DRYUP|{day}",
+                               {"rvol_cum": round(stats["ratio"], 2),
+                                "today_cum": stats["today_cum"],
+                                "median_hist": stats["median_hist"],
+                                "samples": stats["samples"]}))
+        audit(conn, "volume_dryup", actor="market_features",
+              detail={"symbol": symbol, "rvol_cum": round(stats["ratio"], 2),
+                      "day": day})
+        return "fired"
+    # v131：quiet 留痕（每标每日至多一条）——无操作=正确解但必须可审计
+    try:
+        seen = conn.execute(
+            "SELECT 1 FROM audit_log WHERE action='watcher_quiet'"
+            " AND detail_json LIKE ?", (f'%"day": "{day}"%',)).fetchone()
+        if not seen:
+            audit(conn, "watcher_quiet", actor="market_features",
+                  detail={"symbol": symbol, "rvol_cum": round(stats["ratio"], 2),
+                          "threshold": THRESHOLD, "day": day})
+    except sqlite3.Error:
+        pass
     return "quiet"

@@ -323,7 +323,7 @@ def _intel_picks(conn: sqlite3.Connection, day: str, limit: int = 5) -> list:
     方向过滤——why/what 正负关键词净分>0 才计数（利空热度不当利好）；按提及数降序。"""
     try:
         cards = conn.execute(
-            "SELECT e.theme, e.what, e.why, d.title FROM event_card e"
+            "SELECT e.theme, e.what, e.why, e.affected_symbols_json, d.title FROM event_card e"
             " JOIN discovery_item d ON d.discovery_id = e.discovery_id"
             " WHERE e.created_at LIKE ?", (day + "%",)).fetchall()
         inst = conn.execute("SELECT symbol, code6, name FROM instrument").fetchall()
@@ -339,10 +339,29 @@ def _intel_picks(conn: sqlite3.Connection, day: str, limit: int = 5) -> list:
         neg = sum(1 for k in NEG if k in dtext)
         if neg > pos:
             continue
+        # v137：affected_symbols 带方向（新：{symbol,direction}；旧：裸字符串=中性）
+        llm_pos: set = set()
+        llm_neg: set = set()
+        try:
+            raw_tags = json.loads(card["affected_symbols_json"] or "[]")
+            for x in raw_tags:
+                if isinstance(x, dict):
+                    sym = str(x.get("symbol", "")).strip()
+                    if x.get("direction") == "承压":
+                        llm_neg.add(sym)
+                    else:
+                        llm_pos.add(sym)
+                else:
+                    llm_pos.add(str(x).strip())
+        except (ValueError, TypeError):
+            llm_pos, llm_neg = set(), set()
         for it in inst:
             nm = (it["name"] or "").strip()
             c6 = (it["code6"] or "").strip()
-            if (nm and nm in text) or (c6 and c6 in text):
+            if it["symbol"] in llm_neg or c6 in llm_neg:
+                continue
+            if ((nm and nm in text) or (c6 and c6 in text)
+                    or it["symbol"] in llm_pos or c6 in llm_pos):
                 s = scores.setdefault(it["symbol"], {"n": 0, "last": ""})
                 s["n"] += 1
                 if not s["last"]:
@@ -351,6 +370,29 @@ def _intel_picks(conn: sqlite3.Connection, day: str, limit: int = 5) -> list:
     return [(sym, {"intel_hits": v["n"], "intel_last": v["last"]})
             for sym, v in ranked]
 
+
+
+
+def _recent_spike(conn: sqlite3.Connection, symbol: str,
+                  days: int = 5, limit_pct: float = 30.0) -> bool:
+    """v131 防爆涨：近 N 日涨幅超 limit% 的票不进量化槽（高位放量多半是派发）。"""
+    try:
+        rows = conn.execute(
+            "SELECT DISTINCT substr(bar_end_ts,1,10) d, close FROM minute_bar"
+            " WHERE symbol=? AND is_final=1 ORDER BY bar_end_ts DESC LIMIT ?",
+            (symbol, days + 5)).fetchall()
+    except sqlite3.Error:
+        return False
+    by_day: dict = {}
+    for r in rows:
+        by_day.setdefault(r["d"], r["close"])   # DESC 首行=当日最后 bar
+    closes = [float(by_day[d]) for d in sorted(by_day) if by_day[d]]
+    if len(closes) < days:
+        return False
+    try:
+        return (closes[-1] / closes[-days] - 1) * 100 > limit_pct
+    except (ZeroDivisionError, TypeError, ValueError):
+        return False
 
 def build_partitioned(conn: sqlite3.Connection, day: str = None, total: int = TOP_N,
                       issue_cap: int = 8, run_screen: bool = True) -> dict:
@@ -404,8 +446,14 @@ def build_partitioned(conn: sqlite3.Connection, day: str = None, total: int = TO
             seed = dict(seed)
             seed["name"] = names.get(sym, sym)
             final.append((sym, INTEL_SRC, _merge(sym, seed)))
+    spiked = 0
     for sym, note in quant:
-        if sym not in seen and len(final) < total:
+        if len(final) >= total:
+            break
+        if _recent_spike(conn, sym):
+            spiked += 1
+            continue
+        if sym not in seen:
             seen.add(sym)
             try:
                 base = json.loads(note or "{}")

@@ -28,7 +28,16 @@ CARD_SCHEMA = {
         "why": {"type": "string"},
         "watch": {"type": "string"},
         "entities": {"type": "array", "items": {"type": "string"}},
-        "affected_symbols": {"type": "array", "items": {"type": "string"}},
+        "affected_symbols": {"type": "array", "maxItems": 8, "items": {
+            "type": ["string", "object"],
+            "properties": {"symbol": {"type": "string"},
+                           "direction": {"type": "string"}},   # v137：受益/承压/中性
+        }},
+        "relations": {"type": "array", "maxItems": 3, "items": {
+            "type": "object", "required": ["from", "to", "type"],
+            "properties": {"from": {"type": "string"}, "to": {"type": "string"},
+                           "type": {"type": "string"}, "product": {"type": "string"},
+                           "evidence": {"type": "string"}, "confidence": {"type": "string"}}}},
     },
     "required": ["theme", "what", "why", "watch"],
 }
@@ -55,6 +64,7 @@ def ensure_table(conn: sqlite3.Connection) -> None:
         watch TEXT,
         entities_json TEXT,
         affected_symbols_json TEXT,
+        relations_json TEXT,
         importance TEXT,
         actionability TEXT,
         wake_status TEXT DEFAULT 'archive',   -- archive | wake_logged | escalated
@@ -63,6 +73,32 @@ def ensure_table(conn: sqlite3.Connection) -> None:
         created_at TEXT,
         UNIQUE(discovery_id))""")
     conn.commit()
+
+
+
+def _register_relations(conn, rels: list) -> int:
+    """v133：卡片抽取的关系落 relation 表（proposed 待审，7 日同 from+to+type 去重）。"""
+    if not rels:
+        return 0
+    from . import relations_m as _rm
+    from datetime import datetime, timedelta, timezone
+    _rm.ensure_relation_table(conn)
+    since = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    n = 0
+    for r in rels[:3]:
+        if not isinstance(r, dict):
+            continue
+        frm, to, typ = str(r.get("from", "")).strip(), str(r.get("to", "")).strip(), str(r.get("type", "")).strip()
+        if not (frm and to and typ):
+            continue
+        if conn.execute("SELECT 1 FROM relation WHERE from_symbol=? AND to_symbol=?"
+                        " AND relation_type=? AND created_at >= ?",
+                        (frm, to, typ, since)).fetchone():
+            continue
+        _rm.propose_relation(conn, frm, typ, to, product=str(r.get("product", ""))[:80],
+                             confidence=str(r.get("confidence", ""))[:20], actor="event_card")
+        n += 1
+    return n
 
 
 def pending_items(conn: sqlite3.Connection, limit: int) -> list:
@@ -114,16 +150,18 @@ def interpret(conn: sqlite3.Connection, analyzer, item, now_iso: str) -> Optiona
     cid = str(uuid.uuid4())
     conn.execute(
         "INSERT INTO event_card(card_id, discovery_id, symbol, theme, what, why, watch,"
-        " entities_json, affected_symbols_json, importance, actionability, wake_status,"
+        " entities_json, affected_symbols_json, relations_json, importance, actionability, wake_status,"
         " model_env, cost_cny, created_at)"
-        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (cid, item["discovery_id"], None, str(out.get("theme", ""))[:80],
          str(out.get("what", "")), str(out.get("why", "")), str(out.get("watch", "")),
          json.dumps(out.get("entities") or [], ensure_ascii=False),
          json.dumps(out.get("affected_symbols") or [], ensure_ascii=False),
+         json.dumps(out.get("relations") or [], ensure_ascii=False),
          tri.get("importance"), tri.get("actionability"), wake,
          getattr(result, "model_env", None),
          str(getattr(result, "cost_cny", "") or ""), _to_utc(now_iso)))
+    _register_relations(conn, out.get("relations") or [])
     conn.commit()
     if wake != "archive":
         audit(conn, "event_card_wake", actor="event_cards",

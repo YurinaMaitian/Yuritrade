@@ -62,6 +62,8 @@ def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]
     # 19 次深研在 HTTP 之前被毙，provider dashboard 无痕）
     _FALLBACK_ENV = {"CHEAP_MODEL": "CHEAP_WORKER_MODEL",
                      "STRONG_MODEL": "REVIEWER_STRONG_MODEL",
+                     "TRADER_MODEL": "TRADER_FAST_MODEL",
+                     "REVIEWER_MODEL": "REVIEWER_STRONG_MODEL",
                      # v129：候选深研独立角色，未配置时落回 cheap 链
                      "CANDIDATE_ANALYST_MODEL": "CHEAP_WORKER_MODEL"}
 

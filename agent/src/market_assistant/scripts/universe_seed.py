@@ -135,6 +135,15 @@ def _fetch_list_exchange(fetch=None) -> list[dict]:
     return out
 
 
+
+def ensure_sector_column(conn: sqlite3.Connection) -> None:
+    """v132：instrument 加 sector 列（幂等 ALTER）——板块映射，剧本环境行/强弱归因用。"""
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(instrument)")]
+    if "sector" not in cols:
+        conn.execute("ALTER TABLE instrument ADD COLUMN sector TEXT")
+        conn.commit()
+
+
 def seed_list(conn: sqlite3.Connection, fetcher=None) -> int:
     """全 A 代码表入库（交易所官方源；ST/ETF 打标不剔除——过滤归展示层）。
 

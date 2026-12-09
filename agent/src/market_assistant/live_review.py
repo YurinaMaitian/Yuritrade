@@ -264,6 +264,61 @@ class LiveReview:
                   detail={"slot": slot, "error": str(exc)[:160]})
             return {"hits": 0, "error": str(exc)[:100]}
 
+
+    def maybe_position_guard(self, now_iso: str):
+        """v136 手动持仓护栏：每标每日每档一次——成本下浮5%/10% 无条件提醒
+        （无锚点持仓的防温水煮青蛙；提醒≠指令，卖出永远用户自主）。输出=Trader
+        活动流水可见的 POSITION_RISK 唤醒+审计。"""
+        try:
+            lots = self.conn.execute(
+                "SELECT symbol, cost_price FROM real_position_lot"
+                " WHERE available>0 OR quantity>0").fetchall()
+        except sqlite3.Error:
+            return None
+        day = self._cst(now_iso)[:10]
+        fired = 0
+        for lot in lots:
+            sym = lot["symbol"]
+            try:
+                price = float(lot["cost_price"] or 0)
+            except (TypeError, ValueError):
+                continue
+            if price <= 0:
+                continue
+            row = self.conn.execute(
+                "SELECT close FROM minute_bar WHERE symbol=? AND is_final=1"
+                " ORDER BY bar_end_ts DESC LIMIT 1", (sym,)).fetchone()
+            if not row:
+                continue
+            try:
+                last = float(row["close"])
+            except (TypeError, ValueError):
+                continue
+            drop = (price - last) / price * 100
+            for level in (10.0, 5.0):          # 降序：触最高档即止，每档每日一条
+                if drop >= level:
+                    key = f"guard|{sym}|{day}|{level}"
+                    seen = self.conn.execute(
+                        "SELECT 1 FROM audit_log WHERE action='position_guard'"
+                        " AND detail_json LIKE ?", (f'%{key}%',)).fetchone()
+                    if seen:
+                        break
+                    try:
+                        from .market_watch import MarketWatcher, WakeEvent
+                        MarketWatcher(self.conn, run_id="live").emit(WakeEvent(
+                            sym, "guard", "POSITION_RISK", self._cst(now_iso)[:16], key,
+                            {"cost": price, "last": last, "drop_pct": round(drop, 2),
+                             "level": level, "note": "手动持仓成本下浮提醒（非指令）"}))
+                    except Exception:
+                        pass
+                    audit(self.conn, "position_guard", actor="live_review",
+                          detail={"symbol": sym, "cost": price, "last": last,
+                                  "drop_pct": round(drop, 2), "level": level,
+                                  "day": day, "key": key})
+                    fired += 1
+                    break   # 每档每日一条，触最高档即止
+        return {"checked": len(lots), "fired": fired} if lots else None
+
     def maybe_issue_summaries(self, now_iso: str):
         """议题滚动摘要日刷（v117c-1）：21:00 槽批量刷新+结案检查；按日幂等。"""
         slot = self._cst(now_iso)
