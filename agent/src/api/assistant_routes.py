@@ -63,6 +63,16 @@ def _handle_qq_event(conn, body: dict, target: str) -> None:
     wl = [x.strip() for x in (_os.environ.get("QQ_WHITELIST_OPENIDS", "") +
           "," + (_os.environ.get("QQ_TARGET_OPENID", "") or "")).split(",") if x.strip()]
     if wl and author not in wl:
+        # v144：记录被拒的 openid（群事件带 member_openid，与 user_openid 不同——
+        # 照审计里的 id 加进 QQ_WHITELIST_OPENIDS 即可放行）
+        try:
+            conn.execute("INSERT INTO audit_log(at, actor, action, detail_json) VALUES(?,?,?,?)",
+                         (_time.strftime("%Y-%m-%dT%H:%M:%S+08:00", _time.localtime()),
+                          "qq", "qq_dialog_ignored",
+                          json.dumps({"author": author, "content": content[:80]})[:200]))
+            conn.commit()
+        except Exception:
+            pass
         return
     content = _re.sub(r"<@!\d+>", "", str(ev.get("content") or "")).strip()
     if not content:
