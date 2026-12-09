@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from fastapi import Response, APIRouter, Depends, HTTPException, Header
+from fastapi import Response, APIRouter, Depends, HTTPException, Header, Request
 from pydantic import BaseModel
 
 from src.market_assistant import MODULE_VERSION
@@ -47,6 +47,41 @@ class CalendarQueryResponse(BaseModel):
     market: str
     is_open: Optional[bool]  # None = 无记录，调用方 fail-closed
     source: Optional[str] = None
+
+
+def _handle_qq_event(conn, body: dict, target: str) -> None:
+    """v140：QQ 消息事件 → qq_dialog 路由（报单/确认/对话）→ 主动消息回复。"""
+    import os as _os
+    import re as _re
+    import time as _time
+    et = str((body or {}).get("t") or "")
+    if "MESSAGE" not in et.upper():
+        return
+    ev = (body or {}).get("d") or {}
+    author = str(((ev.get("author") or {}).get("user_openid")) or ev.get("user_openid") or "")
+    wl = [x.strip() for x in (_os.environ.get("QQ_WHITELIST_OPENIDS", "") +
+          "," + (_os.environ.get("QQ_TARGET_OPENID", "") or "")).split(",") if x.strip()]
+    if wl and author not in wl:
+        return
+    content = _re.sub(r"<@!\d+>", "", str(ev.get("content") or "")).strip()
+    if not content:
+        return
+    from ..market_assistant import qq_dialog as _qd
+    from ..market_assistant.llm.analyzer import Analyzer as _Az
+    from ..market_assistant.llm.client import openai_compatible_client as _oc
+    try:
+        sender = make_qq_openapi_sender(
+            _os.environ.get("QQ_APP_ID", ""), _os.environ.get("QQ_APP_SECRET", ""),
+            target, "group" if "GROUP" in et.upper() else "user")
+        _msg_ts = str(ev.get("timestamp") or "")
+        _qd.handle_message(conn, content, lambda t, b: sender(t, b),
+                           analyzer=_Az(conn, call_llm=_oc()),
+                           msg_time=_msg_ts[:16])
+    except Exception as exc:
+        conn.execute("INSERT INTO audit_log(at, action, detail_json) VALUES(?,?,?)",
+                     (_time.strftime("%Y-%m-%dT%H:%M:%S+08:00", _time.localtime()),
+                      "qq_dialog_failed", json.dumps({"error": str(exc)[:200]})[:300]))
+        conn.commit()
 
 
 def _bot_authorized(x_api_key: str) -> bool:
@@ -660,7 +695,11 @@ def register_assistant_routes(
         """QQ 开放平台事件回调（v139.3）：缓存会话最近 msg_id——主动推送的钥匙。
         验签 TODO（MA_QQ_CALLBACK_VERIFY=1 时强制，当前默认放行=个人白名单场景）。"""
         import time as _time
-        body = await request.json()
+        _raw = await request.body()          # v143：原始字节（验签 TODO 用），再 json.loads
+        try:
+            body = json.loads(_raw or b"{}")
+        except ValueError:
+            return {"op": 6}
         try:
             from ..market_assistant import db as _ma_db
             _c = _ma_db.open_db(db_file)
@@ -696,6 +735,7 @@ def register_assistant_routes(
                      _time.strftime("%Y-%m-%dT%H:%M:%S+08:00", _time.localtime()),
                      json.dumps({"msg_id": msg_id})))
                 conn.commit()
+                _handle_qq_event(conn, body, target)
             finally:
                 conn.close()
         return {"op": 0}
