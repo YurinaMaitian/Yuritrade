@@ -68,23 +68,9 @@ def make_qq_openapi_sender(app_id: str | None = None, secret: str | None = None,
         content = f"{title}\n{body}" if body else title
         # v139.5：主动消息=不带 msg_id（官方定义）——且不带 msg_seq！
         # msg_seq 是"与 msg_id 联合使用"的被动字段，主动消息带它会 40011000 请求数据异常
+        # v146：纯主动消息（=冒烟/e2e 已验证 200 的唯一形态）。带缓存 msg_id 的被动
+        # 升级实测 404（平台对回复窗口/序号的校验比文档严），回滚——配额见底再议
         msg = {"content": content, "msg_type": 0}
-        # 有缓存的真实 msg_id 则升级为主动+序号（被动回复，60min 窗口，不占主动配额）
-        try:
-            from ..db import open_db as _odb
-            from pathlib import Path as _P
-            import os as _os
-            _db = _os.environ.get("MA_DB", "/home/minds/yuritrade-data/assistant.db")
-            _c = _odb(_P(_db))
-            _row = _c.execute("SELECT value_json FROM system_metric WHERE name=?",
-                              (f"qq_msg_id:{_oid}",)).fetchone()
-            _c.close()
-            if _row:
-                msg["msg_id"] = json.loads(_row[0] or "{}").get("msg_id", "")
-                if msg["msg_id"]:
-                    msg["msg_seq"] = int(time.time() * 1000) % 100000
-        except Exception:
-            pass
         data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
         try:
             token = _cache.get(_app, _sec, _base)
