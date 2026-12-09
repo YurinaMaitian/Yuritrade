@@ -67,25 +67,41 @@ def insert_trade(conn: sqlite3.Connection, ref: str, symbol: str, side: str,
         qty = int(quantity)
     except (TypeError, ValueError):
         return False
-    cur = conn.execute(
-        "INSERT OR IGNORE INTO real_trade(trade_id, account_id, symbol, side,"
-        " quantity, price, amount, fee, traded_date, confirmed_at, confirmed_by,"
-        " source, created_at) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
-        (ref, "real", symbol, side, qty, price, round(px * qty, 3), fee or None,
-         (executed_at or "")[:10], source, datetime.now(timezone.utc).isoformat()))
-    conn.commit()
-    return cur.rowcount > 0
+    try:
+        conn.execute(
+            "INSERT INTO real_trade(trade_id, account_id, symbol, side,"
+            " quantity, price, amount, fee, traded_date, confirmed_at,"
+            " confirmed_by, source, created_at)"
+            " VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
+            (ref, "real", symbol, side, qty, price, round(px * qty, 3),
+             fee or None, (executed_at or "")[:10], source,
+             datetime.now(timezone.utc).isoformat()))
+        conn.commit()
+    except sqlite3.IntegrityError as exc:
+        if "UNIQUE" in str(exc) or "PRIMARY" in str(exc):
+            return False   # 仅重复主键视为"已存在"
+        # v155.1：其他约束冲突（NOT NULL 等）携全 schema 巨响——
+        # 不同部署的 real_trade 建表口径可能不同（confirmed_at NOT NULL 实案）
+        _cols = [tuple(r) for r in conn.execute("PRAGMA table_info(real_trade)")]
+        raise RuntimeError(
+            f"real_trade 约束冲突: {exc} | 表结构(name,type,notnull,pk): {_cols}") from exc
+    # v155：失败要巨响——非主键冲突的异常直接上抛（不再静默 False），
+    # 存在性复核兜底（不依赖 rowcount）
+    return conn.execute("SELECT 1 FROM real_trade WHERE trade_id=?",
+                        (ref,)).fetchone() is not None
 
 
 def confirm_trade(conn: sqlite3.Connection, ref: str, by: str = "qq") -> bool:
     """确认入账：填 confirmed_at（幂等——只确认未确认的）。"""
     ensure_trade_table(conn)
-    cur = conn.execute(
+    conn.execute(
         "UPDATE real_trade SET confirmed_at=?, confirmed_by=?"
         " WHERE trade_id=? AND confirmed_at IS NULL",
         (datetime.now(timezone.utc).isoformat(), by, ref))
     conn.commit()
-    return cur.rowcount > 0
+    row = conn.execute("SELECT confirmed_at IS NOT NULL FROM real_trade"
+                       " WHERE trade_id=?", (ref,)).fetchone()
+    return bool(row and row[0])
 
 
 def _last_price(conn: sqlite3.Connection, sym: str):
