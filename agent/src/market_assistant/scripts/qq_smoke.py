@@ -1,40 +1,67 @@
-"""QQ 推送通道冒烟（v139）：token 获取 → 白名单用户/ops群/strategy群 各发一条。
-
-用法（服务器，venv）：
-    cd ~/yuritrade && set -a && source .env && set +a
-    venv/bin/python -m agent.src.market_assistant.scripts.qq_smoke
-退出码：0=全部成功；1=有失败（按输出修：openid 错/机器人未发布/群未拉入）。
-注意：QQ_TARGET_TYPE 环境变量在冒烟里不沿用——强制逐目标测试三个端点。"""
+"""QQ 通道冒烟 v2（v139.1）：裸 REST 直发，逐目标打印 HTTP 状态与错误体——
+FAIL 时输出里的 code/message 就是答案。用法（服务器 venv，先 source .env）：
+    venv/bin/python -m agent.src.market_assistant.scripts.qq_smoke"""
+import json
 import os
 import sys
+import time
+import urllib.request
 
-from ..notifications.qq_openapi_sender import make_qq_openapi_sender
+
+def _post(url, payload, token=None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = "QQBot " + token
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                                 headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode("utf-8") or "{}")
+        except Exception:
+            return e.code, {"raw": e.read().decode("utf-8", "ignore")[:200]}
 
 
-def main() -> int:
+def main():
     app = os.environ.get("QQ_APP_ID", "")
     sec = os.environ.get("QQ_APP_SECRET", "")
     if not (app and sec):
         print("缺少 QQ_APP_ID / QQ_APP_SECRET（先 source .env）")
         return 1
+    code, tok = _post("https://bots.qq.com/app/getAppAccessToken",
+                      {"appId": app, "clientSecret": sec})
+    token = (tok or {}).get("access_token")
+    if not token:
+        print("[FAIL] 取 token：HTTP %s %s（检查 appId/secret，重置后要用新值）" % (code, tok))
+        return 1
+    print("[OK ] token 获取成功")
     wl = (os.environ.get("QQ_WHITELIST_OPENIDS", "").split(",")[0].strip()
           or os.environ.get("QQ_TARGET_OPENID", ""))
-    targets = [("user", wl, "白名单用户"),
-               ("group", os.environ.get("QQ_OPS_OPENID", ""), "ops 群"),
-               ("group", os.environ.get("QQ_STRATEGY_OPENID", ""), "strategy 群")]
+    targets = [
+        ("/v2/users/%s/messages", wl, "user", "白名单用户"),
+        ("/v2/groups/%s/messages", os.environ.get("QQ_OPS_OPENID", ""), "group", "ops 群"),
+        ("/v2/groups/%s/messages", os.environ.get("QQ_STRATEGY_OPENID", ""), "group", "strategy 群"),
+    ]
     fails = 0
-    for tt, oid, name in targets:
+    for tpl, oid, tt, name in targets:
         if not oid:
-            print(f"[SKIP] {name}：未配置 openid")
+            print("[SKIP] %s：未配置 openid" % name)
             continue
-        ok = make_qq_openapi_sender(app, sec, oid, tt)(
-            "【冒烟】Yuritrade 推送通道测试", f"target={name} time=now")
-        print(f"[{'OK ' if ok else 'FAIL'}] {name} ({tt}:{oid[:10]}…)")
+        text = "【冒烟】Yuritrade 通道测试 → " + name
+        content = json.dumps([{"type": "text", "data": {"text": text}}])
+        body = {"content": content, "msg_type": 0, "msg_id": str(int(time.time() * 1000))}
+        if tt == "user":
+            body["msg_seq"] = 1
+        url = "https://api.sgroup.qq.com" + (tpl % oid)
+        code, resp = _post(url, body, token)
+        ok = code in (200, 201)
+        print("[%s] %s：HTTP %s %s" % ("OK " if ok else "FAIL", name, code,
+                                       json.dumps(resp, ensure_ascii=False)[:220]))
         fails += 0 if ok else 1
-    if fails == 0:
-        print("全部通道 OK——outbox 推送链路可放心启用")
-    else:
-        print("有失败：检查 openid 是否正确 / 机器人是否已发布 / 群是否拉入机器人并发言过")
+    print("诊断：401/40029=secret 错或 token 过期｜11294=对方未加好友/不同群｜"
+          "11251/11253=群未拉机器人或未发言｜100006/100008=内容或权限问题")
     return 1 if fails else 0
 
 

@@ -73,7 +73,12 @@ def watcher_tick(conn: sqlite3.Connection, symbol: str, ts: str,
               detail={"symbol": symbol, "samples": stats["samples"],
                       "min": MIN_SAMPLES, "day": day})
         return "warming"
-    if stats["ratio"] >= threshold:
+    # v139.1：显式每日去重——emit 的幂等键含 bar_ts，逐 bar 都会"首次"，必须有日级闸
+    def _fired_today(reason: str) -> bool:
+        return conn.execute(
+            "SELECT 1 FROM market_wake_event WHERE symbol=? AND wake_reason=?"
+            " AND wake_key LIKE ?", (symbol, reason, f"%|{day}")).fetchone() is not None
+    if stats["ratio"] >= threshold and not _fired_today("VOLUME_ANOMALY"):
         from .market_watch import MarketWatcher, WakeEvent
         watcher = MarketWatcher(conn, run_id="live")
         watcher.emit(WakeEvent(symbol, "watcher", "VOLUME_ANOMALY", ts,
@@ -87,7 +92,7 @@ def watcher_tick(conn: sqlite3.Connection, symbol: str, ts: str,
                       "today_cum": stats["today_cum"], "samples": stats["samples"],
                       "day": day})
         return "fired"
-    if stats["ratio"] <= QUIET_THRESHOLD:
+    if stats["ratio"] <= QUIET_THRESHOLD and not _fired_today("VOLUME_DRYUP"):
         # v131：恐慌后异常安静（缩量枯竭）——同样唤醒，风险与机会由审议裁决
         from .market_watch import MarketWatcher, WakeEvent
         watcher = MarketWatcher(conn, run_id="live")
