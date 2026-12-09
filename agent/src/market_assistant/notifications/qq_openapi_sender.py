@@ -67,6 +67,20 @@ def make_qq_openapi_sender(app_id: str | None = None, secret: str | None = None,
             return False
         content = f"{title}\n{body}" if body else title
         msg = {"content": content, "msg_type": 0, "msg_seq": int(time.time() * 1000)}
+        # v139.3：QQ v2 /messages 为被动回复端点——带缓存的真实 msg_id 才发得出
+        try:
+            from ..db import open_db as _odb
+            from pathlib import Path as _P
+            import os as _os
+            _db = _os.environ.get("MA_DB", "/home/minds/yuritrade-data/assistant.db")
+            _c = _odb(_P(_db))
+            _row = _c.execute("SELECT value_json FROM system_metric WHERE name=?",
+                              (f"qq_msg_id:{_oid}",)).fetchone()
+            _c.close()
+            if _row:
+                msg["msg_id"] = json.loads(_row[0] or "{}").get("msg_id", "")
+        except Exception:
+            pass
         data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
         try:
             token = _cache.get(_app, _sec, _base)

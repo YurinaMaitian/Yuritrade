@@ -654,6 +654,40 @@ def register_assistant_routes(
         finally:
             conn.close()
 
+
+    @router.post("/qq/callback")
+    async def qq_callback(request: Request) -> dict:
+        """QQ 开放平台事件回调（v139.3）：缓存会话最近 msg_id——主动推送的钥匙。
+        验签 TODO（MA_QQ_CALLBACK_VERIFY=1 时强制，当前默认放行=个人白名单场景）。"""
+        import time as _time
+        body = await request.json()
+        if not isinstance(body, dict):
+            return {"op": 6}
+        if body.get("op") == 13:      # 验证回调（URL 验证）
+            return {"op": 13}
+        ev = body.get("d") or {}
+        et = str(body.get("t") or "")
+        msg_id = str(ev.get("id") or "")
+        target = None
+        if "GROUP" in et.upper():
+            target = ev.get("group_openid")
+        elif "FRIEND" in et.upper() or "C2C" in et.upper() or "AT_MESSAGE" in et.upper():
+            target = ev.get("group_openid") or ev.get("author", {}).get("user_openid") \
+                or ev.get("user_openid")
+        if msg_id and target:
+            conn = ma_db.open_db(db_file)
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO system_metric(name, at, value_json)"
+                    " VALUES(?,?,?)",
+                    (f"qq_msg_id:{target}",
+                     _time.strftime("%Y-%m-%dT%H:%M:%S+08:00", _time.localtime()),
+                     json.dumps({"msg_id": msg_id})))
+                conn.commit()
+            finally:
+                conn.close()
+        return {"op": 0}
+
     @router.post("/issues")
     def create_issue(body: dict) -> dict:
         """议题人工立项（v117a）：情报 Tab"➕立项"入口。
