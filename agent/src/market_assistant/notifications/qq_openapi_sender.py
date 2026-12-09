@@ -94,6 +94,10 @@ def make_qq_openapi_sender(app_id: str | None = None, secret: str | None = None,
                          "Authorization": f"QQBot {token}"})
             with urllib.request.urlopen(req, timeout=15) as r:
                 return r.status == 200
-        except Exception:
+        except Exception as exc:
+            try:
+                sender.last_error = str(exc)[:200]   # v145：发送失败留错误体
+            except Exception:
+                pass
             return False
     return sender

@@ -88,7 +88,20 @@ def _handle_qq_event(conn, body: dict, target: str) -> None:
             _os.environ.get("QQ_APP_ID", ""), _os.environ.get("QQ_APP_SECRET", ""),
             target, "group" if "GROUP" in et.upper() else "user")
         _msg_ts = str(ev.get("timestamp") or "")
-        _qd.handle_message(conn, content, lambda t, b: sender(t, b),
+        def _reply(title, body):
+            ok = sender(title, body)
+            try:
+                conn.execute("INSERT INTO audit_log(at, actor, action, detail_json)"
+                             " VALUES(?,?,?,?)",
+                             (_time.strftime("%Y-%m-%dT%H:%M:%S+08:00", _time.localtime()),
+                              "qq", "qq_reply" if ok else "qq_reply_failed",
+                              json.dumps({"title": title[:40],
+                                          "err": getattr(sender, "last_error", "")[:160]})[:220]))
+                conn.commit()
+            except Exception:
+                pass
+            return ok
+        _qd.handle_message(conn, content, _reply,
                            analyzer=_Az(conn, call_llm=_oc()),
                            msg_time=_msg_ts[:16])
     except Exception as exc:
