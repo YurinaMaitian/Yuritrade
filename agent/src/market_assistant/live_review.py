@@ -479,9 +479,10 @@ class LiveReview:
             "房地产发展新模式基础制度平稳落地等实际要点）；\n"
             "   - why：为什么重要（影响链条：谁受益/谁承压，与当前市场的关系）；\n"
             "   - watch：接下来盯什么。\n"
-            "2) 无实质内容的娱乐/社会条目直接忽略；主题数 ≤5；\n"
-            "3) 篇幅纪律：总览 ≤60 字；what ≤100 字（保留主体+数字）；"
-            "why ≤80 字；watch ≤40 字。宁可少主题不可超字数。\n"
+            "2) 无实质内容的娱乐/社会条目直接忽略；主题数 ≤6；\n"
+            "3) 篇幅纪律（v147 回调）：总览 ≤80 字；what ≤150 字（必须含主体+数字+"
+            "传导机制，禁止空话）；why ≤120 字（影响链+受益/承压方）；watch ≤60 字"
+            "（可执行盯梢点）。宁可少主题不可超字数。\n"
             "快讯原文：\n" + lines +
             f"\n当日策略漏斗：{ftxt}\n"
             "输出 JSON：{\"overall\":\"一句话总览\",\"themes\":["
@@ -502,7 +503,7 @@ class LiveReview:
             out = result.structured or {}
             themes = out.get("themes") or []
             lines_out = [f"总览：{str(out.get('overall', '')).strip()}"]
-            for th in themes[:5]:
+            for th in themes[:6]:
                 if not isinstance(th, dict):
                     continue
                 seg = f"\n■ {str(th.get('theme', '')).strip()}：{str(th.get('what', '')).strip()}"
