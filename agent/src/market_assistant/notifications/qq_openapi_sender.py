@@ -74,8 +74,13 @@ def make_qq_openapi_sender(app_id: str | None = None, secret: str | None = None,
         data = json.dumps(msg, ensure_ascii=False).encode("utf-8")
         try:
             token = _cache.get(_app, _sec, _base)
+            _url = f"{_base}/v2/{path}/{_oid}/messages"
+            try:
+                sender.last_url = _url   # v148：404 取证
+            except Exception:
+                pass
             req = urllib.request.Request(
-                f"{_base}/v2/{path}/{_oid}/messages", data=data,
+                _url, data=data,
                 headers={"Content-Type": "application/json; charset=utf-8",
                          "Authorization": f"QQBot {token}"})
             with urllib.request.urlopen(req, timeout=15) as r:

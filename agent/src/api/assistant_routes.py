@@ -95,8 +95,8 @@ def _handle_qq_event(conn, body: dict, target: str) -> None:
                              " VALUES(?,?,?,?)",
                              (_time.strftime("%Y-%m-%dT%H:%M:%S+08:00", _time.localtime()),
                               "qq", "qq_reply" if ok else "qq_reply_failed",
-                              json.dumps({"title": title[:40],
-                                          "err": getattr(sender, "last_error", "")[:160]})[:220]))
+                              json.dumps({"title": title[:40], "url": getattr(sender, "last_url", "")[:120],
+                                          "err": getattr(sender, "last_error", "")[:160]})[:300]))
                 conn.commit()
             except Exception:
                 pass

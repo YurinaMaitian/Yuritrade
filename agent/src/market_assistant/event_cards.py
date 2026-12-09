@@ -54,6 +54,12 @@ def _to_utc(now_iso: str) -> str:
 
 
 def ensure_table(conn: sqlite3.Connection) -> None:
+    # v148：老库迁移——CREATE IF NOT EXISTS 不会给既有表补列（12-09 sweep 34 连崩实案：
+    # 旧 event_card 无 relations_json 列，interpret INSERT 全崩）
+    _cols = [r[1] for r in conn.execute("PRAGMA table_info(event_card)")]
+    if _cols and "relations_json" not in _cols:
+        conn.execute("ALTER TABLE event_card ADD COLUMN relations_json TEXT")
+        conn.commit()
     conn.execute("""CREATE TABLE IF NOT EXISTS event_card(
         card_id TEXT PRIMARY KEY,
         discovery_id TEXT NOT NULL,
