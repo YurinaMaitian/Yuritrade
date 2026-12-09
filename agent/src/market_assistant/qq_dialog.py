@@ -170,7 +170,7 @@ def handle_message(conn, text, reply, analyzer=None, actor="qq",
         audit(conn, "qq_confirm_fill", actor="qq_dialog", detail={"ref": ref, "ok": ok})
         return "confirm"
     # v150：本金设置（确定性）——"本金 100000" / "设置本金 100000"
-    m_p = re.match(r"^(?:设置本金|本金改为|本金)\s*(\d{4,7})$", text)
+    m_p = re.match(r"^(?:设置本金|本金改为|本金)\s*(\d{4,7})\s*元?$", text)
     if m_p:
         from . import real_account as _ra
         try:
