@@ -4,8 +4,13 @@ import sys
 from pathlib import Path
 
 import pytest
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+TODAY = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d")
+_TS1 = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+_TS2 = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
 
 from market_assistant import db as madb, event_cards, issue_tracker, nightly_screen, premarket
 from market_assistant.scripts.universe_seed import CREATE_INSTRUMENT
@@ -48,7 +53,7 @@ def _mk(tmp_path):
     c.execute(
         "INSERT INTO candidate_list(list_date, source, symbol, rank, note)"
         " VALUES(?,?,?,?,?)",
-        ("2026-12-08", "nightly_screen", "600176.SH", 1,
+        (TODAY, "nightly_screen", "600176.SH", 1,
          json.dumps({"name": "中国巨石", "deep": {}}, ensure_ascii=False)))
     def card(cid, theme, title):
         c.execute(
@@ -56,13 +61,13 @@ def _mk(tmp_path):
             " route_id, source_item_id, title, raw_payload_hash, first_seen_at,"
             " retrieved_at) VALUES(?,?,?,?,?,?,?,?,?)",
             ("d_" + cid, "l2_flash", "0.1.3", "ths", "s" + cid, title, "h",
-             "2026-12-08T20:00:00", "2026-12-08T20:00:00"))
+             _TS1, _TS1))
         c.execute(
             "INSERT INTO event_card(card_id, discovery_id, theme, what, why, watch,"
             " importance, actionability, wake_status, created_at)"
             " VALUES(?,?,?,?,?,?,?,?,?,?)",
             (cid, "d_" + cid, theme, "w", "w", "w", "high", "watch",
-             "archived", "2026-12-08T20:30:00"))
+             "archived", _TS2))
     card("c1", "玻纤涨价", "中国巨石：电子布提价 10%")
     card("c2", "玻纤涨价", "玻纤库存降至低位")
     c.commit()
@@ -95,9 +100,9 @@ def test_digest_for_symbol(tmp_path):
 
 def test_deep_research_consumes_digest(tmp_path):
     c = _mk(tmp_path)
-    premarket.build_digest(c, _Az(THEMES), day="2026-12-08")
+    premarket.build_digest(c, _Az(THEMES), day=TODAY)
     az = _Az([])
-    out = nightly_screen.deep_research(c, az, "2026-12-08", 20)
+    out = nightly_screen.deep_research(c, az, TODAY, 20)
     assert out["deep_done"] == 1
     assert "盘前主题整合" in az.prompts[0]
     assert "玻纤涨价潮" in az.prompts[0]

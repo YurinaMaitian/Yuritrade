@@ -287,27 +287,20 @@ def ask(conn: sqlite3.Connection, analyzer, question: str, now_iso: Optional[str
             tail = "现在会进入剧本素材" if _mode == "approve" else "已留档不删"
             return {"answer": f"{_rid} 已{verb}，{tail}。", "evidence": []}
         return {"answer": f"{_rid} 不在待审状态（可能已审过或 id 有误）。", "evidence": []}
-    # v136：对话确认成交（pending_confirmation → confirmed，前端入口未做前的过渡）
+    # v153：对话确认成交——对齐正主表 real_trade（confirmed_at 语义）
     _cs = question.strip()
     if _cs.startswith("确认成交"):
         ref = _cs[len("确认成交"):].strip().split()[0] if len(_cs) > 4 else ""
+        from . import real_account as _ra
         try:
-            cols = [r[1] for r in conn.execute("PRAGMA table_info(real_trade_report)")]
-            if "client_report_id" in cols and "status" in cols and ref:
-                cur = conn.execute(
-                    "UPDATE real_trade_report SET status='confirmed'"
-                    " WHERE client_report_id=? AND status='pending_confirmation'", (ref,))
-                conn.commit()
-                ok = cur.rowcount > 0
-            else:
-                ok = False
+            ok = _ra.confirm_trade(conn, ref, by="web") if ref else False
         except sqlite3.Error as exc:
-            return {"answer": f"确认失败（表结构或状态字段异常）：{exc}", "evidence": []}
+            return {"answer": f"确认失败（表异常）：{exc}", "evidence": []}
         audit(conn, "user_query", actor="trader_ask",
               detail={"question": question[:400], "mode": "confirm_fill",
                       "ref": ref, "result": ok})
         if ok:
-            return {"answer": f"{ref} 已确认入账，真实持仓与可卖数量已更新。", "evidence": []}
+            return {"answer": f"{ref} 已确认入账，持仓与现金口径已更新。", "evidence": []}
         return {"answer": f"{ref} 不在待确认状态（已确认过或编号有误）。", "evidence": []}
     # v132：对话登记关系通道（"登记关系：生益科技的上游是电子布供应商XXX"）
     from . import relations_m as _rm

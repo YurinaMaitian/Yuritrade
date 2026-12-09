@@ -1,8 +1,9 @@
-"""真实账户视图（v150）：本金设置 + 持仓/现金聚合。
+"""真实账户视图（v153 并轨）：对齐 v101 正主表 real_trade（消灭 v150 平行账本）。
 
-本金存 system_metric(real_principal)（QQ/网页可设，默认 100000）；
-持仓与现金从 real_trade_report(confirmed) 实时聚合——真实账户没有独立账本表，
-成交记录是唯一事实源（spec §11 append-only）。"""
+- 确认语义：confirmed_at IS NOT NULL（表无 status 列，append-only）
+- 持仓：从已确认成交实时聚合（与 spec §11 append-only 一致，不维护 real_position 影子表）
+- 本金：system_metric(real_principal)，QQ/网页/API 三端可设"""
+import json
 import sqlite3
 from datetime import datetime, timezone
 
@@ -11,45 +12,101 @@ from .db import audit
 _DEFAULT_PRINCIPAL = "100000"
 
 
+TRADE_DDL = """CREATE TABLE IF NOT EXISTS real_trade(
+ trade_id TEXT PRIMARY KEY, account_id TEXT, symbol TEXT, side TEXT,
+ quantity INTEGER, price TEXT, amount TEXT, fee TEXT, traded_date TEXT,
+ confirmed_at TEXT, confirmed_by TEXT, source TEXT, created_at TEXT)"""
+
+
+def ensure_trade_table(conn: sqlite3.Connection) -> None:
+    """v153.1：real_trade 不在 db.py 核心 DDL（tradebot 在生产库建的）——
+    任何环境（含测试 tmp 库）首次使用时幂等建表。"""
+    conn.execute(TRADE_DDL)
+    conn.commit()
+
+
+def _has(conn: sqlite3.Connection, table: str) -> bool:
+    try:
+        conn.execute(f"SELECT 1 FROM {table} LIMIT 1")
+        return True
+    except sqlite3.Error:
+        return False
+
+
 def get_principal(conn: sqlite3.Connection) -> str:
     try:
         row = conn.execute(
-            "SELECT value_json FROM system_metric WHERE name='real_principal'"
-        ).fetchone()
+            "SELECT value_json FROM system_metric WHERE name='real_principal'").fetchone()
         if row:
-            import json
             return str(json.loads(row[0] or "{}").get("principal", _DEFAULT_PRINCIPAL))
     except sqlite3.Error:
         pass
     return _DEFAULT_PRINCIPAL
 
 
-def set_principal(conn: sqlite3.Connection, principal,
-                  actor: str = "user") -> str:
-    import json
+def set_principal(conn: sqlite3.Connection, principal, actor: str = "user") -> str:
     p = str(principal)
     if not p.isdigit() or int(p) <= 0:
         raise ValueError("本金必须是正整数")
-    conn.execute(
-        "INSERT OR REPLACE INTO system_metric(name, at, value_json) VALUES(?,?,?)",
-        ("real_principal", datetime.now(timezone.utc).isoformat(),
-         json.dumps({"principal": p})))
+    conn.execute("INSERT OR REPLACE INTO system_metric(name, at, value_json) VALUES(?,?,?)",
+                 ("real_principal", datetime.now(timezone.utc).isoformat(),
+                  json.dumps({"principal": p})))
     conn.commit()
     audit(conn, "real_principal_set", actor="real_account",
           detail={"principal": p, "by": actor})
     return p
 
 
+def insert_trade(conn: sqlite3.Connection, ref: str, symbol: str, side: str,
+                 quantity: int, price: str, executed_at: str, fee: str = "",
+                 source: str = "qq") -> bool:
+    """记账（待确认）：写正主表 real_trade，confirmed_at 留空。幂等 trade_id=ref。"""
+    ensure_trade_table(conn)
+    try:
+        px = float(price)
+        qty = int(quantity)
+    except (TypeError, ValueError):
+        return False
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO real_trade(trade_id, account_id, symbol, side,"
+        " quantity, price, amount, fee, traded_date, confirmed_at, confirmed_by,"
+        " source, created_at) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
+        (ref, "real", symbol, side, qty, price, round(px * qty, 3), fee or None,
+         (executed_at or "")[:10], source, datetime.now(timezone.utc).isoformat()))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def confirm_trade(conn: sqlite3.Connection, ref: str, by: str = "qq") -> bool:
+    """确认入账：填 confirmed_at（幂等——只确认未确认的）。"""
+    ensure_trade_table(conn)
+    cur = conn.execute(
+        "UPDATE real_trade SET confirmed_at=?, confirmed_by=?"
+        " WHERE trade_id=? AND confirmed_at IS NULL",
+        (datetime.now(timezone.utc).isoformat(), by, ref))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def _last_price(conn: sqlite3.Connection, sym: str):
+    try:
+        row = conn.execute(
+            "SELECT close FROM minute_bar WHERE symbol=? AND is_final=1"
+            " ORDER BY bar_end_ts DESC LIMIT 1", (sym,)).fetchone()
+        return float(row["close"]) if row else None
+    except (sqlite3.Error, TypeError):
+        return None
+
+
 def overview(conn: sqlite3.Connection) -> dict:
-    """principal/cash/positions 聚合。confirmed 成交才入账。"""
-    cols = [r[1] for r in conn.execute("PRAGMA table_info(real_trade_report)")]
     principal = get_principal(conn)
+    ensure_trade_table(conn)
     positions: dict = {}
     cash_flow = 0.0
-    if "status" in cols:
+    if True:
         rows = conn.execute(
-            "SELECT symbol, side, quantity, price, fee FROM real_trade_report"
-            " WHERE status='confirmed'").fetchall()
+            "SELECT symbol, side, quantity, price, fee FROM real_trade"
+            " WHERE confirmed_at IS NOT NULL").fetchall()
         for r in rows:
             try:
                 px = float(r["price"] or 0)
@@ -70,14 +127,7 @@ def overview(conn: sqlite3.Connection) -> dict:
     mv = 0.0
     out_pos = []
     for sym, p in positions.items():
-        last = None
-        try:
-            row = conn.execute(
-                "SELECT close FROM minute_bar WHERE symbol=? AND is_final=1"
-                " ORDER BY bar_end_ts DESC LIMIT 1", (sym,)).fetchone()
-            last = float(row["close"]) if row else None
-        except (sqlite3.Error, TypeError):
-            pass
+        last = _last_price(conn, sym)
         val = (p["quantity"] * last) if last else None
         if val:
             mv += val
@@ -86,5 +136,5 @@ def overview(conn: sqlite3.Connection) -> dict:
                         "value": round(val, 2) if val else None})
     cash = float(principal) + cash_flow
     return {"principal": principal, "cash": round(cash, 2),
-            "market_value": round(mv, 2),
-            "total_asset": round(cash + mv, 2), "positions": out_pos}
+            "market_value": round(mv, 2), "total_asset": round(cash + mv, 2),
+            "positions": out_pos}

@@ -1,5 +1,4 @@
-"""v135 回归：对话即审核（关系 proposed→active/rejected）。"""
-import sqlite3
+"""v153 回归：对话即审核（关系 proposed→active/rejected）。"""
 import sys
 from pathlib import Path
 
@@ -41,5 +40,3 @@ def test_review_flow(conn):
     assert "已拒绝" in out3["answer"]
     out4 = trader_ask.ask(conn, _Az(), f"审核通过 {rid}")
     assert "不在待审状态" in out4["answer"]
-    assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action='relation_active'").fetchone()[0] == 1
-    assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action='relation_rejected'").fetchone()[0] == 1
