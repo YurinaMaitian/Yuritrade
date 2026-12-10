@@ -2,8 +2,7 @@
 
 三源轮询，盘中自动刷新——解决"自己去 App 刷快讯来不及"的问题：
 - 同花顺快讯  http://news.10jqka.com.cn/today_list/index_{page}.shtml
-- 财联社电报  api/cache 签名接口（v163 复活；v57 旧 nodeapi 已下线，算法对照 RSSHub
-              lib/routes/cls——财联社改版换 sv 即失效，按 RSSHub 最新版更新）
+- 财联社电报  api/cache 签名接口（v163 复活；算法对照 RSSHub lib/routes/cls）
 
 合规纪律与发现层同一套：结果入 discovery_item（adapter_id='l2_flash'），
 # v49：快讯源是财经垂直媒体，标题极简（如"000921，被责令改正"），
@@ -15,7 +14,7 @@
 
 环境变量：
     FLASH_POLL_INTERVAL  轮询间隔秒（默认 30；先跑 probe 实测再调）
-    FLASH_SOURCES        逗号分隔启用源，默认 ths,em,cls
+    FLASH_SOURCES        逗号分隔启用源，默认 ths,cls
 """
 
 from __future__ import annotations
@@ -26,13 +25,12 @@ import os
 import re
 import sqlite3
 import time
-import urllib.parse
 import urllib.request
 import uuid
 from typing import Callable, Optional
 
 ADAPTER = "l2_flash"
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 _UA = {"User-Agent": "Mozilla/5.0 (market-assistant research; contact user)"}
 
 THS_URL = "http://news.10jqka.com.cn/today_list/index_{page}.shtml"
@@ -80,11 +78,8 @@ def fetch_ths_flash(fetch: Callable[[str], str] = _get,
 
 def _cls_sign(params: dict) -> str:
     """财联社 api/cache 签名：排序参数串 → SHA1 → MD5。
-
-    v163 复活 cls 源：现行接口为网页自身调用的
-    https://www.cls.cn/api/cache?name=telegraph&app=CailianpressWeb&os=web&sv=8.7.9&sign=...
-    算法对照 RSSHub lib/routes/cls/utils.ts（社区维护；财联社改版换 sv 即失效，按 RSSHub
-    最新版更新——注释挂对照来源，不自行逆向）。2026-12-10 服务器实测 errno=0 / 20 条。"""
+    算法对照 RSSHub lib/routes/cls/utils.ts（社区维护；改版换 sv 即失效按 RSSHub 更新）。
+    2026-12-10 服务器实测 errno=0 / roll_data 20 条。"""
     qs = urllib.parse.urlencode(sorted(params.items()))
     return hashlib.md5(hashlib.sha1(qs.encode()).hexdigest().encode()).hexdigest()
 
@@ -107,9 +102,8 @@ CLS_PARAMS = {"name": "telegraph", "app": "CailianpressWeb",
 def fetch_cls_telegraph(fetch: Optional[Callable[[str], str]] = None,
                         **_kw) -> list[dict]:
     """财联社电报（v163 签名接口复活）→ [{id,title,url,ts,source}]。
-
     v57 旧 nodeapi 已下线；errno!=0 视为源故障上抛（计 stats error，SRC-008）。
-    subjects=板块tag / stock_list=指名标的 随 raw 落库（coverage 扩展用）。"""
+    subjects=板块tag / stock_list=指名标的 经 coverage_flags 落库（v165 兑现）。"""
     do = fetch or _get_cls
     params = dict(CLS_PARAMS)
     params["sign"] = _cls_sign(params)
@@ -237,7 +231,11 @@ def poll_flash(conn: sqlite3.Connection,
                 (str(uuid.uuid4()), ADAPTER, VERSION, name, sid,
                  it.get("url"), it["title"][:200], h,
                  it.get("ts"), now, now, "unverified",
-                 json.dumps({"tier": "L2", "source_name": it.get("source")},
+                 json.dumps({"tier": "L2", "source_name": it.get("source"),
+                            # v165：板块tag/指名标的/等级随条落库（FLASH_ALERT 实体命中白送）
+                            **({"subjects": it["subjects"]} if it.get("subjects") else {}),
+                            **({"stock_list": it["stock_list"]} if it.get("stock_list") else {}),
+                            **({"level": it["level"]} if it.get("level") else {})},
                             ensure_ascii=False),
                  json.dumps({"blocked": blocked_flag}, ensure_ascii=False, separators=(",", ":")),  # compact：与查询侧 LIKE 匹配
                  json.dumps(tri, ensure_ascii=False)))
