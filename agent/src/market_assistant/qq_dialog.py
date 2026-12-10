@@ -182,7 +182,11 @@ def handle_message(conn, text, reply, analyzer=None, actor="qq", msg_time=None):
     # v174 只守住 _route 单点；16:47 实案证明 route 之后仍有沉默面（200 已 ack、后台任务
     # 吞异常、token 照烧、群零回复）。沉默从此函数物理删除。
     try:
-        return _handle_message_impl(conn, text, reply, analyzer=None, actor="qq", msg_time=None)
+        # v178 根修：v175 wrapper 把签名(含默认值)误当调用参数——
+        # 内部永远收到 analyzer=None → LLM 路由整体旁路(17:55-18:54 实案, v177 探针钉死)。
+        # 现在显式转发实参。
+        return _handle_message_impl(conn, text, reply, analyzer=analyzer,
+                                      actor=actor, msg_time=msg_time)
     except Exception as _e:
         audit(conn, "qq_handle_failed", actor="qq_dialog",
               detail={"error": repr(_e)[:300], "text": (text or "")[:150]})
