@@ -70,15 +70,33 @@ def _route(conn, analyzer, text, msg_time, recent_ctx):
 
 def _apply_record(conn, rec, msg_time, reply, raw_text):
     from . import real_account as _ra
-    side = (rec.get("side") or "").strip().lower()
+    # v169：LLM 路由鲁棒化——side 接受中文（买入/买/卖出/卖）、qty 接受 "2000股" 类字符串；
+    # 校验失败记审计 qq_record_rejected（此前静默 return False，用户只看到"没能入库"不知哪字段错）
+    side_raw = (rec.get("side") or "").strip().lower()
+    side = {"买入": "buy", "买": "buy", "b": "buy",
+            "卖出": "sell", "卖": "sell", "s": "sell"}.get(side_raw, side_raw)
     qty = rec.get("quantity")
+    if isinstance(qty, str):
+        try:
+            qty = int(re.sub(r"[^0-9]", "", qty))
+        except ValueError:
+            qty = 0
     price = str(rec.get("price") or "").strip()
-    if side not in ("buy", "sell") or not isinstance(qty, int) or qty <= 0:
-        return False
-    if price and not re.fullmatch(r"[0-9]+(\.[0-9]+)?", price):
-        return False
-    symbol = _norm_symbol(rec.get("symbol") or "", conn)
-    if not symbol:
+    reject = None
+    if side not in ("buy", "sell"):
+        reject = "side"
+    elif not isinstance(qty, int) or qty <= 0:
+        reject = "quantity"
+    elif price and not re.fullmatch(r"[0-9]+(\.[0-9]+)?", price):
+        reject = "price"
+    symbol = "" if reject else _norm_symbol(rec.get("symbol") or "", conn)
+    if not reject and not symbol:
+        reject = "symbol_unknown"
+    if reject:
+        audit(conn, "qq_record_rejected", actor="qq_dialog",
+              detail={"reason": reject, "side": rec.get("side"),
+                      "qty": rec.get("quantity"), "symbol": rec.get("symbol"),
+                      "price": rec.get("price"), "text": raw_text[:120]})
         return False
     ex = (rec.get("executed_at") or "").strip() or msg_time
     ref = "qq-" + uuid.uuid4().hex[:10]
