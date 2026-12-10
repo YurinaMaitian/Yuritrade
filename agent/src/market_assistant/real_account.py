@@ -71,7 +71,10 @@ def insert_trade(conn: sqlite3.Connection, ref: str, symbol: str, side: str,
             " confirmed_by, source, created_at)"
             " VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
             (ref, "real", symbol, side, qty, price, round(px * qty, 3),
-             fee if fee is not None else "",  # v172b：v161 哨兵重放——存量严格 DDL 库 fee NOT NULL，NULL 撞墙（v136 实案） (executed_at or "")[:10], source,
+             # v179：fee "" 哨兵（严格 DDL 兼容）——v172b 行尾注释吞绑定的同款事故第三次，
+             # 注释必须独占一行；以下三元素各占一行且逗号齐全（AST 11=11 已焊死校验）
+             fee if fee is not None else "",
+             (executed_at or "")[:10], source,
              datetime.now(timezone.utc).isoformat()))
         conn.commit()
     except sqlite3.IntegrityError as exc:
