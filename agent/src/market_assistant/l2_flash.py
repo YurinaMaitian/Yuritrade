@@ -1,8 +1,9 @@
 """L2 快媒体源（规格 v5 §4.1 L2 分层 / §5.6.2 第 3 级公开访问）。
 
-双源轮询，盘中自动刷新——解决"自己去 App 刷快讯来不及"的问题：
+三源轮询，盘中自动刷新——解决"自己去 App 刷快讯来不及"的问题：
 - 同花顺快讯  http://news.10jqka.com.cn/today_list/index_{page}.shtml
-- 财联社电报  https://www.cls.cn/nodeapi/telegraphList（公开 JSON）
+- 财联社电报  api/cache 签名接口（v163 复活；v57 旧 nodeapi 已下线，算法对照 RSSHub
+              lib/routes/cls——财联社改版换 sv 即失效，按 RSSHub 最新版更新）
 
 合规纪律与发现层同一套：结果入 discovery_item（adapter_id='l2_flash'），
 # v49：快讯源是财经垂直媒体，标题极简（如"000921，被责令改正"），
@@ -14,7 +15,7 @@
 
 环境变量：
     FLASH_POLL_INTERVAL  轮询间隔秒（默认 30；先跑 probe 实测再调）
-    FLASH_SOURCES        逗号分隔启用源，默认 ths,cls
+    FLASH_SOURCES        逗号分隔启用源，默认 ths,em,cls
 """
 
 from __future__ import annotations
@@ -25,12 +26,13 @@ import os
 import re
 import sqlite3
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from typing import Callable, Optional
 
 ADAPTER = "l2_flash"
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 _UA = {"User-Agent": "Mozilla/5.0 (market-assistant research; contact user)"}
 
 THS_URL = "http://news.10jqka.com.cn/today_list/index_{page}.shtml"
@@ -76,24 +78,59 @@ def fetch_ths_flash(fetch: Callable[[str], str] = _get,
     return out[:40]
 
 
-def fetch_cls_telegraph(fetch: Callable[[str], str] = _get,
-                        last_ts: str = "") -> list[dict]:
-    """财联社电报公开接口 → [{id,title,url,ts,source}]。
+def _cls_sign(params: dict) -> str:
+    """财联社 api/cache 签名：排序参数串 → SHA1 → MD5。
 
-    v57：失败不再静默 return []——源死亡（cls.cn 已迁移 Next.js 下线旧接口）
-    必须可见为 stats error，否则看起来像"源正常只是没新闻"。"""
+    v163 复活 cls 源：现行接口为网页自身调用的
+    https://www.cls.cn/api/cache?name=telegraph&app=CailianpressWeb&os=web&sv=8.7.9&sign=...
+    算法对照 RSSHub lib/routes/cls/utils.ts（社区维护；财联社改版换 sv 即失效，按 RSSHub
+    最新版更新——注释挂对照来源，不自行逆向）。2026-12-10 服务器实测 errno=0 / 20 条。"""
+    qs = urllib.parse.urlencode(sorted(params.items()))
+    return hashlib.md5(hashlib.sha1(qs.encode()).hexdigest().encode()).hexdigest()
+
+
+def _get_cls(url: str) -> str:
+    # cls 有 WAF：必须带 Referer（裸 curl 只拿到 ~17KB SSR 空壳）
+    req = urllib.request.Request(url, headers={
+        "User-Agent": _UA["User-Agent"],
+        "Referer": "https://www.cls.cn/telegraph",
+    })
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.read().decode("utf-8")
+
+
+CLS_API = "https://www.cls.cn/api/cache"
+CLS_PARAMS = {"name": "telegraph", "app": "CailianpressWeb",
+              "os": "web", "sv": "8.7.9"}
+
+
+def fetch_cls_telegraph(fetch: Optional[Callable[[str], str]] = None,
+                        **_kw) -> list[dict]:
+    """财联社电报（v163 签名接口复活）→ [{id,title,url,ts,source}]。
+
+    v57 旧 nodeapi 已下线；errno!=0 视为源故障上抛（计 stats error，SRC-008）。
+    subjects=板块tag / stock_list=指名标的 随 raw 落库（coverage 扩展用）。"""
+    do = fetch or _get_cls
+    params = dict(CLS_PARAMS)
+    params["sign"] = _cls_sign(params)
+    url = f"{CLS_API}?{urllib.parse.urlencode(params)}"
+    payload = json.loads(do(url))
+    if payload.get("errno") not in (0, None):
+        raise RuntimeError(f"cls api errno={payload.get('errno')}")
     out = []
-    data = payload.get("data") or {}
-    for it in data.get("roll_data") or []:
+    for it in (payload.get("data") or {}).get("roll_data") or []:
         title = re.sub(r"<[^>]+>", "", str(it.get("title") or it.get("content") or ""))[:150]
         if not title:
             continue
-        out.append({"id": str(it.get("id") or
-                              hashlib.sha1(title.encode()).hexdigest()[:16]),
+        cid = str(it.get("id") or hashlib.sha1(title.encode()).hexdigest()[:16])
+        out.append({"id": cid,
                     "title": title,
-                    "url": it.get("shareurl") or it.get("share_url"),
-                    "ts": it.get("ctime"),
-                    "source": "财联社电报"})
+                    "url": f"https://www.cls.cn/detail/{cid}",
+                    "ts": str(it.get("ctime") or ""),
+                    "source": "财联社电报",
+                    "subjects": it.get("subjects"),
+                    "stock_list": it.get("stock_list"),
+                    "level": it.get("level")})
     return out[:40]
 
 
@@ -153,7 +190,7 @@ def poll_flash(conn: sqlite3.Connection,
     """
     from .db import utcnow
     enabled = sources or tuple(
-        s.strip() for s in os.environ.get("FLASH_SOURCES", "ths,em").split(",")
+        s.strip() for s in os.environ.get("FLASH_SOURCES", "ths,em,cls").split(",")
         if s.strip())
     stats = {}
     now = utcnow()
