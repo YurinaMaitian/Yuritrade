@@ -74,6 +74,18 @@ class Dispatcher:
         for r in rows:
             sender = self.senders.get(r["channel"])
             if sender is None:
+                # v168：沉默断链可见化——sender 未注册（channel 写错/名册缺员）记审计，
+                # 每小时每通道至多一条（防退避刷屏）；§14.2 冻结语义不变
+                _alarmed = self.conn.execute(
+                    "SELECT 1 FROM audit_log WHERE action='channel_unrouted'"
+                    " AND detail_json LIKE ? AND at >= datetime('now','-1 hours')",
+                    (f'%"{r["channel"]}"%',)).fetchone()
+                if not _alarmed:
+                    from ..db import audit as _audit
+                    _audit(self.conn, "channel_unrouted", actor="dispatcher",
+                           detail={"channel": r["channel"],
+                                   "notif_id": r["notif_id"],
+                                   "note": "sender 名册无此通道，冻结退避中；查 channel 拼写或补 OPENID"})
                 # §14.2/OPS-002：通道未接入（如 qq 尚未 attach）时冻结 pending，
                 # 不得标 failed——QQ 恢复后按优先级重试，不丢消息。
                 backoff = self.RETRY_BASE_SECONDS * (2 ** min(r["attempts"], 6))

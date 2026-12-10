@@ -17,7 +17,7 @@ import uuid
 from .db import audit, utcnow
 from .notifications.outbox import enqueue
 
-FLASH_RULES_VERSION = "flash_rules_v1"
+FLASH_RULES_VERSION = "flash_rules_v2"
 
 CORRECTION_WORDS = ["更正", "撤回", "澄清"]
 RISK_WORDS = ["立案", "被立案", "调查", "处罚", "警示函", "违规", "退市",
@@ -133,8 +133,13 @@ def evaluate(conn, title, raw, holdings, cands):
     corr = any(w in t for w in CORRECTION_WORDS)
     risk = any(w in t for w in RISK_WORDS)
     event = any(w in t for w in EVENT_WORDS)
-    if corr:
+    if corr and ents:
+        # v168：更正类需实体指名才 P0（评论标题"无惧澄清XX4连板"误触实案）；
+        # 无实体命中说明是评论/板块叙事，降级 P1 观察
         return {"decision": "p0", "reason": "correction_overturns",
+                "symbols": ents, "held": held}
+    if corr:
+        return {"decision": "p1", "reason": "correction_no_entity",
                 "symbols": ents, "held": held}
     if risk and held:
         return {"decision": "p0", "reason": "risk_named_holding",
