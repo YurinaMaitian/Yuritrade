@@ -175,6 +175,15 @@ def scan(conn, limit=100):
     """扫增量（水位线 cursor）→ 逐条 evaluate → 入队+留痕 → 推进水位。"""
     ensure_trace_table(conn)
     cursor = _get_cursor(conn)
+    if not cursor:
+        # v166：首扫游标初始化到"现在"——否则会把库里几千条历史快讯逐批重评，
+        # 翻出几天前的"更正"当新警报推送（14:40 生产实案：evaluated=100/分钟恒定=积压排空）
+        cursor = utcnow()
+        _set_cursor(conn, cursor)
+        audit(conn, "flash_cursor_init", actor="flash_alert",
+              detail={"first_seen_at": cursor})
+        return {"evaluated": 0, "p0": 0, "p1": 0, "archive_only": 0,
+                "note": "cursor_initialized_to_now"}
     rows = conn.execute(
         "SELECT discovery_id, title, coverage_flags, first_seen_at FROM discovery_item"
         " WHERE first_seen_at > ? ORDER BY first_seen_at LIMIT ?", (cursor, limit)).fetchall()
@@ -193,8 +202,11 @@ def scan(conn, limit=100):
             except Exception:
                 src = "l2_flash"
             body = _render(title or "", fsa or "", src, ev, holdings)
+            # v167：Dispatcher 按 channel 精确匹配 sender（outbox.py senders.get(r["channel"])；
+            # "qq" 无 sender → 冻结 pending 永不投递（14:50 生产实案，三条 P0 全部 deferred）。
+            # 路由规则与 v15 双群一致：P0/P1 必达 → qq:strategy；简报/运维类才走 qq:ops
             notif_id = enqueue(
-                conn, "qq",
+                conn, "qq:strategy",
                 f"[快讯直推|{'P0' if ev['decision'] == 'p0' else 'P1'}] {title or ''}"[:80],
                 body, f"flash:{did}", priority=ev["decision"])
             counts[ev["decision"]] += 1
