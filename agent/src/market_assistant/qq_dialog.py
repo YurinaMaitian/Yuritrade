@@ -66,6 +66,12 @@ def _route(conn, analyzer, text, msg_time, recent_ctx):
     try:
         r = analyzer.analyze("qq_route", prompt, ROUTER_SCHEMA)
         if not getattr(r, "ok", False):
+            # v176：模型软失败（429 限流/超时等，不产生 token 也无异常）此前静默——
+            # 18:05 实案：免费 preview 限流 → 零 token 零审计，只能靠推理发现
+            audit(conn, "qq_route_model_rejected", actor="qq_dialog",
+                  detail={"model_env": getattr(analyzer, "model_env", "?"),
+                          "error": str(getattr(r, "error", "") or "")[:150],
+                          "text": text[:100]})
             return None
         return r.structured or None
     except Exception as _e:
