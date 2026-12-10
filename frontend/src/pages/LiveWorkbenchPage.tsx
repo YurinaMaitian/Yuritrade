@@ -200,7 +200,7 @@ export default function LiveWorkbenchPage() {
   const viewPositions = isReal ? realPositions : (paper.positions || []);
   const pieItems = viewPositions.map((p: any) => ({
     label: p.symbol,
-    value: Number(p.market_value ?? (Number(p.quantity) * Number(p.cost_price || p.avg_cost || 0))) || 0,
+    value: Number(p.value ?? p.market_value ?? (Number(p.quantity) * Number(p.avg_cost || p.cost_price || 0))) || 0,
   }));
 
   const card = "rounded-xl bg-[#faf6ef] p-4 dark:bg-[#2a251e] min-w-0";
@@ -691,7 +691,7 @@ export default function LiveWorkbenchPage() {
                       <th className="py-1">标的</th><th>数量</th><th>成本</th><th>买入日</th><th>K线</th></tr></thead>
                     <tbody>{viewPositions.map((p: any, i: number) => (
                       <tr key={i} className="border-t border-[#e8dcc8]">
-                        <td className="py-1">{p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.cost_price ?? p.avg_cost ?? "—"}</td><td>{p.acquired_date ?? "—"}</td>
+                        <td className="py-1">{p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.avg_cost ? Number(p.avg_cost).toFixed(3) : (p.cost_price ?? "—")}</td><td>{p.first_buy_date ?? p.acquired_date ?? "—"}</td>
                         <td><button onClick={() => setChartSym(p.symbol)}
                           className={`rounded px-2 py-0.5 text-[13px] ${chartSym === p.symbol ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>看图</button></td>
                       </tr>))}
@@ -708,23 +708,27 @@ export default function LiveWorkbenchPage() {
             {chartSym && !chart && <div className="text-[12px] text-[#a2937c] mt-2">加载 {chartSym} K 线中…</div>}
           </div>
 
-          {!isReal && paper.recent_fills?.length > 0 && (
+          {(() => {
+          // v170：真实模式用 realOv.trades（confirmed 成交）；模拟模式用 paper.recent_fills
+          const fills = isReal ? (realOv?.trades || []) : (paper.recent_fills || []);
+          return fills.length > 0 ? (
             <div className={card}>
-              <strong className="text-[13px]">成交记录（最近 {paper.recent_fills.length} 笔）</strong>
+              <strong className="text-[13px]">成交记录（最近 {fills.length} 笔）</strong>
               <div className="max-h-52 overflow-y-auto mt-2">
                 <table className="w-full text-[12px]">
-                  <thead><tr className="text-[#a2937c] text-left"><th>时间</th><th>标的</th><th>方向</th><th>量</th><th>价</th><th>费用</th></tr></thead>
-                  <tbody>{paper.recent_fills.map((f: any) => (
-                    <tr key={f.fill_id} className="border-t border-[#e8dcc8]">
-                      <td>{(f.source_ts || "").slice(5, 16)}</td><td>{f.symbol}</td>
+                  <thead><tr className="text-[#a2937c] text-left"><th>日期</th><th>标的</th><th>方向</th><th>量</th><th>价</th></tr></thead>
+                  <tbody>{fills.map((f: any, i: number) => (
+                    <tr key={i} className="border-t border-[#e8dcc8]">
+                      <td>{isReal ? (f.traded_date || "") : (f.source_ts || "").slice(5, 16)}</td><td>{f.symbol}</td>
                       <td className={f.side === "buy" ? "text-[#b0452e]" : "text-[#2e7d4f]"}>{f.side === "buy" ? "买" : "卖"}</td>
-                      <td>{fmt(f.quantity)}</td><td>{f.price}</td><td>{f.fee}</td>
+                      <td>{fmt(f.quantity)}</td><td>{isReal ? f.price : f.price}{!isReal && f.fee ? ` /费${f.fee}` : ""}</td>
                     </tr>))}
                   </tbody>
                 </table>
               </div>
             </div>
-          )}
+          ) : null;
+        })()}
         </div>
       )}
 

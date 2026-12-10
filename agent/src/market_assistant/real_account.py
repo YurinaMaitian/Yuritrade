@@ -12,7 +12,10 @@ from .db import audit
 _DEFAULT_PRINCIPAL = "100000"
 
 
-from .real_trade_ddl import REAL_TRADE_DDL as TRADE_DDL  # v160：唯一权威在 real_trade_ddl.py
+TRADE_DDL = """CREATE TABLE IF NOT EXISTS real_trade(
+ trade_id TEXT PRIMARY KEY, account_id TEXT, symbol TEXT, side TEXT,
+ quantity INTEGER, price TEXT, amount TEXT, fee TEXT, traded_date TEXT,
+ confirmed_at TEXT, confirmed_by TEXT, source TEXT, created_at TEXT)"""
 
 
 def ensure_trade_table(conn: sqlite3.Connection) -> None:
@@ -33,7 +36,7 @@ def _has(conn: sqlite3.Connection, table: str) -> bool:
 def get_principal(conn: sqlite3.Connection) -> str:
     try:
         row = conn.execute(
-            "SELECT value_json FROM system_metric WHERE name='real_principal' ORDER BY at DESC LIMIT 1").fetchone()
+            "SELECT value_json FROM system_metric WHERE name='real_principal'").fetchone()
         if row:
             return str(json.loads(row[0] or "{}").get("principal", _DEFAULT_PRINCIPAL))
     except sqlite3.Error:
@@ -46,7 +49,7 @@ def set_principal(conn: sqlite3.Connection, principal, actor: str = "user") -> s
     if not p.isdigit() or int(p) <= 0:
         raise ValueError("本金必须是正整数")
     conn.execute("INSERT OR REPLACE INTO system_metric(name, at, value_json) VALUES(?,?,?)",
-                 ("real_principal", "default",
+                 ("real_principal", datetime.now(timezone.utc).isoformat(),
                   json.dumps({"principal": p})))
     conn.commit()
     audit(conn, "real_principal_set", actor="real_account",
@@ -71,8 +74,7 @@ def insert_trade(conn: sqlite3.Connection, ref: str, symbol: str, side: str,
             " confirmed_by, source, created_at)"
             " VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
             (ref, "real", symbol, side, qty, price, round(px * qty, 3),
-             # v160：fee 用 "" 哨兵——存量严格 DDL 库 fee NOT NULL，NULL 撞墙（v136/v158 实案）
-             fee if fee is not None else "", (executed_at or "")[:10], source,
+             fee or None, (executed_at or "")[:10], source,
              datetime.now(timezone.utc).isoformat()))
         conn.commit()
     except sqlite3.IntegrityError as exc:
@@ -90,16 +92,16 @@ def insert_trade(conn: sqlite3.Connection, ref: str, symbol: str, side: str,
 
 
 def confirm_trade(conn: sqlite3.Connection, ref: str, by: str = "qq") -> bool:
-    """确认入账：填 confirmed_at。返回【本次是否完成确认】——v161 语义修正：
-    旧实现返回"当前是否已确认"，重复确认永远 True，拒绝分支死代码
-    （v136 实案：第二次确认仍回"已确认入账"）。rowcount=0 = 不存在或已确认，均拒绝。"""
+    """确认入账：填 confirmed_at（幂等——只确认未确认的）。"""
     ensure_trade_table(conn)
-    cur = conn.execute(
+    conn.execute(
         "UPDATE real_trade SET confirmed_at=?, confirmed_by=?"
         " WHERE trade_id=? AND confirmed_at IS NULL",
         (datetime.now(timezone.utc).isoformat(), by, ref))
     conn.commit()
-    return cur.rowcount > 0
+    row = conn.execute("SELECT confirmed_at IS NOT NULL FROM real_trade"
+                       " WHERE trade_id=?", (ref,)).fetchone()
+    return bool(row and row[0])
 
 
 def _last_price(conn: sqlite3.Connection, sym: str):
@@ -111,6 +113,13 @@ def _last_price(conn: sqlite3.Connection, sym: str):
     except (sqlite3.Error, TypeError):
         return None
 
+
+def _first_buy_date(conn: sqlite3.Connection, symbol: str):
+    row = conn.execute(
+        "SELECT MIN(traded_date) FROM real_trade"
+        " WHERE symbol=? AND side='buy' AND confirmed_at IS NOT NULL",
+        (symbol,)).fetchone()
+    return row[0] if row else None
 
 def overview(conn: sqlite3.Connection) -> dict:
     principal = get_principal(conn)
@@ -136,6 +145,9 @@ def overview(conn: sqlite3.Connection) -> dict:
                 cash_flow -= (amt + fee)
             else:
                 pos["quantity"] -= qty
+                # v170：卖出冲减成本（摊薄成本口径：净投入=买入总额-卖出总额+费用），
+                # 此前只减数量不减成本 → 卖飞后 avg_cost 虚高（1615/1000 实案）
+                pos["cost"] -= (amt - fee)
                 cash_flow += (amt - fee)
         positions = {s: p for s, p in positions.items() if p["quantity"] > 0}
     mv = 0.0
@@ -146,9 +158,18 @@ def overview(conn: sqlite3.Connection) -> dict:
         if val:
             mv += val
         out_pos.append({"symbol": sym, "quantity": p["quantity"],
-                        "cost": round(p["cost"], 2), "last": last,
+                        "cost": round(p["cost"], 2),
+                        # v170：前端字段契约（此前输出 cost 总数，前端读 avg_cost 单价 → "—"）
+                        "avg_cost": round(p["cost"] / p["quantity"], 4) if p["quantity"] else None,
+                        "first_buy_date": _first_buy_date(conn, sym),
+                        "last": last,
                         "value": round(val, 2) if val else None})
     cash = float(principal) + cash_flow
+    trades = [{"symbol": r["symbol"], "side": r["side"], "quantity": r["quantity"],
+               "price": r["price"], "traded_date": r["traded_date"]}
+              for r in conn.execute(
+                  "SELECT symbol, side, quantity, price, traded_date FROM real_trade"
+                  " WHERE confirmed_at IS NOT NULL ORDER BY created_at DESC LIMIT 20")]
     return {"principal": principal, "cash": round(cash, 2),
             "market_value": round(mv, 2), "total_asset": round(cash + mv, 2),
-            "positions": out_pos}
+            "positions": out_pos, "trades": trades}
