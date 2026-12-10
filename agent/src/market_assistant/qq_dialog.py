@@ -59,13 +59,19 @@ def _route(conn, analyzer, text, msg_time, recent_ctx):
         "用当前时间；③record 缺 symbol/side/quantity 任一 → type 改 chat 并在 answer 里反问；"
         "④answer 是发给用户的自然语言，不要自称已记录/已设置（系统会做）；"
         "⑤update 的 fields 只放用户明确要改的键。")
+    # v174 根修：整条解析链进 try——此前 try 只包 analyze 一行，r.structured
+    # 解析脏输出（免费 preview 常见）抛异常在覆盖范围外，炸穿 handle_message；
+    # QQ 回调先回 200 再异步处理 → 异常被吞，连兜底回复都到不了（16:41 实案：
+    # 模型 547 tok stop 正常，群内零回复零日志）。路由失败=记审计+返回 None 走兜底话术
     try:
         r = analyzer.analyze("qq_route", prompt, ROUTER_SCHEMA)
-    except Exception:
+        if not getattr(r, "ok", False):
+            return None
+        return r.structured or None
+    except Exception as _e:
+        audit(conn, "qq_route_failed", actor="qq_dialog",
+              detail={"error": repr(_e)[:200], "text": text[:120]})
         return None
-    if not getattr(r, "ok", False):
-        return None
-    return r.structured or None
 
 
 def _apply_record(conn, rec, msg_time, reply, raw_text):
