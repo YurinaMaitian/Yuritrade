@@ -18,7 +18,10 @@ from .db import audit
 
 HISTORY_DAYS = int(os.environ.get("MA_WATCHER_HISTORY_DAYS", "20"))
 MIN_SAMPLES = int(os.environ.get("MA_WATCHER_MIN_SAMPLES", "5"))
-THRESHOLD = float(os.environ.get("MA_WATCHER_RVOL_THRESHOLD", "3.0"))
+THRESHOLD = float(os.environ.get("MA_WATCHER_RVOL_THRESHOLD", "2.0"))
+# v164 标定中：原 3.0 对持续高热板块系统性失聪（12-10 半导体 +4.84%/91亿流入，
+# 全天 ratio 未过阈值、ANOMALY 从未开火实案）——终值由 watcher_near_miss 审计数据驱动，
+# 不凭单次行情拍板；watcher 只唤醒不交易，阈值是研究参数不是策略参数
 # v131：异常安静反向门（急跌后缩量的枯竭信号）+ quiet 留痕
 QUIET_THRESHOLD = float(os.environ.get("MA_WATCHER_QUIET_THRESHOLD", "0.5"))
 
@@ -92,6 +95,18 @@ def watcher_tick(conn: sqlite3.Connection, symbol: str, ts: str,
                       "today_cum": stats["today_cum"], "samples": stats["samples"],
                       "day": day})
         return "fired"
+    if 1.5 <= stats["ratio"] < threshold:
+        # v164 近失审计：1.5~阈值之间每天每标一条（标定数据；无此数据前阈值只能靠猜）
+        day = ts[:10]
+        already = conn.execute(
+            "SELECT 1 FROM audit_log WHERE action='watcher_near_miss'"
+            " AND detail_json LIKE ? AND detail_json LIKE ?",
+            (f'%"symbol": "{symbol}"%', f'%"day": "{day}"%')).fetchone()
+        if not already:
+            audit(conn, "watcher_near_miss", actor="market_features",
+                  detail={"symbol": symbol, "rvol": round(stats["ratio"], 3),
+                          "threshold": threshold, "day": day})
+        return "near_miss"
     if stats["ratio"] <= QUIET_THRESHOLD and not _fired_today("VOLUME_DRYUP"):
         # v131：恐慌后异常安静（缩量枯竭）——同样唤醒，风险与机会由审议裁决
         from .market_watch import MarketWatcher, WakeEvent
