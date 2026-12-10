@@ -111,6 +111,7 @@ export default function LiveWorkbenchPage() {
   const [chartSym, setChartSym] = useState("");
   const [chart, setChart] = useState<any>(null);
   const [realOv, setRealOv] = useState<any>(null);
+  const [realNav, setRealNav] = useState<any[]>([]);
   const [newPrincipal, setNewPrincipal] = useState("");
   const [seen, markSeen] = useSeen();
   const timer = useRef<any>(null);
@@ -125,6 +126,7 @@ export default function LiveWorkbenchPage() {
         console.error('[lw] overview 响应异常', d);
       }
     }).catch((e) => console.error('[lw] overview 拉取失败', e));
+    assistantApi.liveRealNav?.().then((n) => setRealNav(n?.points || [])).catch((e) => console.error('[lw] real-nav 拉取失败', e));
   };
   const load = () => {
     assistantApi.liveDashboard().then((d) => setData(d)).catch((e) => setErr(String(e)));
@@ -616,7 +618,7 @@ export default function LiveWorkbenchPage() {
                   {pnl === null ? "—" : `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%`}
                 </span>
               </div>
-              <NavCurve points={paper.nav_curve} h={160} />
+              <NavCurve points={isReal ? realNav : paper.nav_curve} h={160} />
             </div>
             <div className={card}>
               {isReal && (
