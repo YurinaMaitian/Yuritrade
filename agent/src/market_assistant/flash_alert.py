@@ -196,7 +196,28 @@ def scan(conn, limit=100):
     cands = _candidates(conn)
     counts = {"evaluated": 0, "p0": 0, "p1": 0, "archive_only": 0}
     last_ts = cursor
+    # v171：跨源同题去重（v57 只做了 cls 内部；财联社+东财同题各推一次的 15:39/15:43 实案）。
+    # 标题前 15 字（去数字标点）归组，同组只评 first_seen_at 最新的一条（FLS-011）；
+    # 其余记 trace duplicate_suppressed，不影响后续 event 归并线程
+    import re as _re
+    groups = {}
     for did, title, cov, fsa in rows:
+        key = _re.sub(r"[0-9\\s\\p{P}]", "", (title or ""))[:15]
+        if not key:
+            key = did
+        if key not in groups or (fsa or "") > (groups[key][3] or ""):
+            groups[key] = (did, title, cov, fsa)
+    seen_dids = {v[0] for v in groups.values()}
+    for did, title, cov, fsa in rows:
+        if did not in seen_dids:
+            conn.execute("INSERT OR REPLACE INTO flash_trace"
+                         "(trace_id, discovery_id, rule_version, decision, reason_code,"
+                         " symbols, priority, notif_id, created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                         (str(__import__("uuid").uuid4()), did, FLASH_RULES_VERSION,
+                          "duplicate_suppressed", "cross_source_dup",
+                          "[]", None, None, utcnow()))
+            conn.commit()
+            continue
         ev = evaluate(conn, title, cov, holdings, cands)
         counts["evaluated"] += 1
         last_ts = max(last_ts, fsa or "")
