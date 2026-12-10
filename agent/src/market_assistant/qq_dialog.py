@@ -164,68 +164,84 @@ def _apply_update(conn, upd, reply):
 
 
 def handle_message(conn, text, reply, analyzer=None, actor="qq", msg_time=None):
-    text = text.strip()
-    if not text:
-        return "empty"
-    msg_time = msg_time or datetime.now(timezone.utc).astimezone().isoformat()[:16]
-    # 确认（确定性）
-    m = re.match(r"^确认\s+(\S+)$", text)
-    if m:
-        from . import real_account as _ra
-        ref = m.group(1)
-        ok = _ra.confirm_trade(conn, ref)
-        reply("成交确认", ref + (" 已确认入账，持仓与现金口径已更新。"
-                               if ok else " 不在待确认状态（可能已确认或编号有误）。"))
-        audit(conn, "qq_confirm_fill", actor="qq_dialog", detail={"ref": ref, "ok": ok})
-        return "confirm"
-    # 本金（确定性，容忍"元"后缀）
-    m_p = re.match(r"^(?:设置本金|本金改为|本金)\s*(\d{4,7})\s*元?$", text)
-    if m_p:
-        from . import real_account as _ra
+    # v175 异常边界：处理链任何环节崩溃 → 审计 qq_handle_failed + 强制可见话术。
+    # v174 只守住 _route 单点；16:47 实案证明 route 之后仍有沉默面（200 已 ack、后台任务
+    # 吞异常、token 照烧、群零回复）。沉默从此函数物理删除。
+    try:
+        return _handle_message_impl(conn, text, reply, analyzer=None, actor="qq", msg_time=None)
+    except Exception as _e:
+        audit(conn, "qq_handle_failed", actor="qq_dialog",
+              detail={"error": repr(_e)[:300], "text": (text or "")[:150]})
         try:
-            p = _ra.set_principal(conn, m_p.group(1), actor=actor)
-            reply("本金设置", "真实账户本金已设为 ¥" + p + "，现金与收益口径即刻生效。")
-        except ValueError as exc:
-            reply("本金设置", str(exc))
-        return "principal"
-    # LLM 路由
-    routed = _route(conn, analyzer, text, msg_time, "") if analyzer is not None else None
-    if routed:
-        t = routed.get("type")
-        ans = str(routed.get("answer") or "").strip()
-        if t == "record":
-            if _apply_record(conn, routed.get("record") or {}, msg_time, reply, text):
-                return "report"
-            reply("Trader", "这笔没能入库——需要：代码/我认识的名称 + 买入/卖出 + 股数"
-                            + ("；你提到：" + ans[:120] if ans else ""))
-            return "chat"
-        if t == "update":
-            if _apply_update(conn, routed.get("update") or {}, reply):
-                return "update"
-            reply("Trader", "修改没成功——带上编号（qq- 开头）再试，如：把 qq-xxx 改成 10.5")
-            return "chat"
-        if t in ("strategy", "scenario"):
-            out2 = _ask(conn, analyzer, text[:400])
-            a2 = (out2.get("answer") or ans or "")[:900]
-            if a2:
-                reply("Trader", a2)
+            reply("Trader", "处理出错(已记录qq_handle_failed): " + repr(_e)[:80] + "。记账格式: 买入 600176 100股 10.2元")
+        except Exception:
+            pass
+        return "error"
+
+def _handle_message_impl(conn, text, reply, analyzer=None, actor="qq", msg_time=None):
+
+        text = text.strip()
+        if not text:
+            return "empty"
+        msg_time = msg_time or datetime.now(timezone.utc).astimezone().isoformat()[:16]
+        # 确认（确定性）
+        m = re.match(r"^确认\s+(\S+)$", text)
+        if m:
+            from . import real_account as _ra
+            ref = m.group(1)
+            ok = _ra.confirm_trade(conn, ref)
+            reply("成交确认", ref + (" 已确认入账，持仓与现金口径已更新。"
+                                   if ok else " 不在待确认状态（可能已确认或编号有误）。"))
+            audit(conn, "qq_confirm_fill", actor="qq_dialog", detail={"ref": ref, "ok": ok})
+            return "confirm"
+        # 本金（确定性，容忍"元"后缀）
+        m_p = re.match(r"^(?:设置本金|本金改为|本金)\s*(\d{4,7})\s*元?$", text)
+        if m_p:
+            from . import real_account as _ra
+            try:
+                p = _ra.set_principal(conn, m_p.group(1), actor=actor)
+                reply("本金设置", "真实账户本金已设为 ¥" + p + "，现金与收益口径即刻生效。")
+            except ValueError as exc:
+                reply("本金设置", str(exc))
+            return "principal"
+        # LLM 路由
+        routed = _route(conn, analyzer, text, msg_time, "") if analyzer is not None else None
+        if routed:
+            t = routed.get("type")
+            ans = str(routed.get("answer") or "").strip()
+            if t == "record":
+                if _apply_record(conn, routed.get("record") or {}, msg_time, reply, text):
+                    return "report"
+                reply("Trader", "这笔没能入库——需要：代码/我认识的名称 + 买入/卖出 + 股数"
+                                + ("；你提到：" + ans[:120] if ans else ""))
                 return "chat"
-        elif ans:
-            reply("Trader", ans[:800])
-            return "chat"
-    # 降级：正则旧路
-    mm = _TRADE_RE.match(text)
-    if mm:
-        side_cn, code6, qty, price, hm, fee = mm.groups()
-        day = msg_time[:10]
-        ex = (day + "T" + hm + ":00+08:00") if hm else msg_time
-        ok = _apply_record(conn, {"symbol": code6,
-                                  "side": "buy" if side_cn == "买入" else "sell",
-                                  "quantity": int(qty), "price": price or "",
-                                  "executed_at": ex, "fee": fee or ""},
-                           msg_time, reply, text)
-        if ok:
-            return "report"
-    reply("Trader", "没太理解——记账：买入 600176 100股 10.2元；问走势：巨石接下来怎么走；"
-                    "改上一条：价格改成 10.5；设本金：本金 5000元")
-    return "fallback"
+            if t == "update":
+                if _apply_update(conn, routed.get("update") or {}, reply):
+                    return "update"
+                reply("Trader", "修改没成功——带上编号（qq- 开头）再试，如：把 qq-xxx 改成 10.5")
+                return "chat"
+            if t in ("strategy", "scenario"):
+                out2 = _ask(conn, analyzer, text[:400])
+                a2 = (out2.get("answer") or ans or "")[:900]
+                if a2:
+                    reply("Trader", a2)
+                    return "chat"
+            elif ans:
+                reply("Trader", ans[:800])
+                return "chat"
+        # 降级：正则旧路
+        mm = _TRADE_RE.match(text)
+        if mm:
+            side_cn, code6, qty, price, hm, fee = mm.groups()
+            day = msg_time[:10]
+            ex = (day + "T" + hm + ":00+08:00") if hm else msg_time
+            ok = _apply_record(conn, {"symbol": code6,
+                                      "side": "buy" if side_cn == "买入" else "sell",
+                                      "quantity": int(qty), "price": price or "",
+                                      "executed_at": ex, "fee": fee or ""},
+                               msg_time, reply, text)
+            if ok:
+                return "report"
+        reply("Trader", "没太理解——记账：买入 600176 100股 10.2元；问走势：巨石接下来怎么走；"
+                        "改上一条：价格改成 10.5；设本金：本金 5000元")
+        return "fallback"
