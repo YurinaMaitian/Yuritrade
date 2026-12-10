@@ -35,6 +35,18 @@ def enqueue(conn: sqlite3.Connection, channel: str, title: str, body: str,
     面板与工作台的数据源，可见性必须与投递策略解耦；p2/p3 投递取舍归派发侧
     （拦入库曾致 2026-12-07 简报生成但面板空白实案）。当前仅简报走 p2。
     """
+    # v172：长正文切段——QQ 单条有长度上限，超长消息发送端必失败（复盘包 qq:ops
+    # 5 连 failed 实案的嫌疑犯之一）。>1400 字符拆多条，dedup_key 加 #pN，面板按条渲染
+    if body and len(body) > 1400:
+        parts = [body[i:i + 1400] for i in range(0, len(body), 1400)]
+        first_id = None
+        for idx, part in enumerate(parts):
+            nid = enqueue(conn, channel,
+                          title if idx == 0 else f"{title}（{idx + 1}/{len(parts)}）",
+                          part, f"{dedup_key}#p{idx}", priority)
+            if idx == 0:
+                first_id = nid
+        return first_id
     try:
         notif_id = str(uuid.uuid4())
         conn.execute(
@@ -99,7 +111,20 @@ class Dispatcher:
             ok = False
             try:
                 ok = bool(sender(r["title"], r["body"]))
-            except Exception:
+            except Exception as _e:
+                # v172：发送失败可见化——异常落 last_error（幂等 ALTER）+ 审计；
+                # 此前静默吞掉，qq:ops 12 连 failed 永远查不到原因
+                _err = repr(_e)[:200]
+                try:
+                    conn.execute("ALTER TABLE notification ADD COLUMN last_error TEXT")
+                except sqlite3.Error:
+                    pass
+                conn.execute("UPDATE notification SET last_error=? WHERE notif_id=?",
+                             (_err, r["notif_id"]))
+                from ..db import audit as _audit2
+                _audit2(conn, "notification_send_failed", actor="dispatcher",
+                        detail={"notif_id": r["notif_id"], "channel": r["channel"],
+                                "error": _err})
                 ok = False
             if ok:
                 self.conn.execute(
