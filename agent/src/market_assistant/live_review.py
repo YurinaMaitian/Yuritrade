@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 
 import os
+import sqlite3
 
 from typing import Optional
 
@@ -167,7 +168,13 @@ class LiveReview:
                 "SELECT title, body FROM notification WHERE title LIKE '简报%'"
                 " ORDER BY created_at DESC LIMIT 1").fetchone()
             if b:
-                extra.append(f"最近简报《{b['title']}》要点：{b['body'][:200]}")
+                # v162：行对象可能是 tuple（无 row_factory）——字符串下标抛 TypeError 才会
+                # 撞到 except sqlite3.Error（彼时 NameError 的触发源）；双形态兼容取值
+                if isinstance(b, sqlite3.Row):
+                    _t, _body = b["title"], b["body"]
+                else:
+                    _t, _body = b[0], b[1]
+                extra.append(f"最近简报《{_t}》要点：{_body[:200]}")
         except sqlite3.Error:
             pass
         try:
