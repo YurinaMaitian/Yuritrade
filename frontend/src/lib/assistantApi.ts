@@ -72,8 +72,7 @@ export const assistantApi = {
       method: "POST", body: JSON.stringify(body),
     }),
   liveRealOverview: () => req<any>("/real/overview"),
-    liveRealNav: () => req<{ points: { day: string; nav: string }[] }>("/live/real-nav"),
-  liveSetPrincipal: (principal: string) =>
+      liveSetPrincipal: (principal: string) =>
     req<{ principal: string }>("/real/principal", {
       method: "POST", body: JSON.stringify({ principal }),
     }),

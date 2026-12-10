@@ -123,7 +123,7 @@ export default function SymbolChart({ data }: { data: Data }) {
         {btn("area", "分时")}
         {btn("min", "分钟K")}
         {btn("day", "日K", hasDaily)}
-        <span className="text-[11px] text-[#a2937c] ml-2">MA5 <i style={{ background: MA5 }} className="inline-block w-3 h-0.5 align-middle" /> MA20 <i style={{ background: MA20 }} className="inline-block w-3 h-0.5 align-middle" /></span>
+        {mode !== "area" && <span className="text-[11px] text-[#a2937c] ml-2">MA5 <i style={{ background: MA5 }} className="inline-block w-3 h-0.5 align-middle" /> MA20 <i style={{ background: MA20 }} className="inline-block w-3 h-0.5 align-middle" /></span>}
       </div>
       <div ref={elRef} style={{ height: 360 }} />
     </div>

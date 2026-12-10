@@ -7,13 +7,60 @@ import json
 import sqlite3
 from datetime import datetime, timezone
 
-from .db import audit
+from .db import audit, utcnow
+from decimal import Decimal
 
 _DEFAULT_PRINCIPAL = "100000"
 
 
 from .real_trade_ddl import REAL_TRADE_DDL as TRADE_DDL  # v160：唯一权威在 real_trade_ddl.py
 
+
+
+def real_nav_curve(conn: sqlite3.Connection, days_back: int = 260) -> list:
+    """v185：真实账户 NAV 曲线（从 live_workbench 迁入——overview 内嵌消费，
+    消灭 /live/real-nav 独立路由的手动补丁故障模式）。本金+现金流水+持仓按日重估，
+    逐日一点，首笔成交日→昨天；纯确定性，LLM 不碰。"""
+    principal = float(get_principal(conn) or 100000)
+    trades = conn.execute(
+        "SELECT symbol, side, quantity, price, fee, traded_date FROM real_trade"
+        " WHERE confirmed_at IS NOT NULL ORDER BY traded_date").fetchall()
+    if not trades:
+        return []
+    closes = {}
+    for sym in sorted({r["symbol"] for r in trades}):
+        closes[sym] = {row[0][:10]: float(row[1]) for row in conn.execute(
+            "SELECT bar_end_ts, close FROM minute_bar"
+            " WHERE symbol=? AND source='akshare_daily'", (sym,)).fetchall()}
+    cal = sorted({d for m in closes.values() for d in m})
+    first = trades[0]["traded_date"]
+    today = utcnow()[:10]
+    days = [d for d in cal if first <= d < today][-days_back:]
+    out = []
+    for d in days:
+        cf = Decimal("0"); pos = {}
+        for r in trades:
+            if r["traded_date"] > d:
+                break
+            fs = str(r["fee"] if r["fee"] not in (None, "") else 0)
+            try:
+                fee = Decimal(fs)
+            except Exception:
+                fee = Decimal(0)
+            amt = Decimal(str(r["price"])) * int(r["quantity"])
+            if r["side"] == "buy":
+                cf -= (amt + fee)
+                pos[r["symbol"]] = pos.get(r["symbol"], 0) + int(r["quantity"])
+            else:
+                cf += (amt - fee)
+                pos[r["symbol"]] = pos.get(r["symbol"], 0) - int(r["quantity"])
+        mv = Decimal("0")
+        for sym, qty in pos.items():
+            if qty > 0 and d in closes[sym]:
+                mv += Decimal(str(closes[sym][d])) * qty
+        nav = Decimal(str(principal)) + cf + mv
+        out.append({"day": d, "nav": str(round(nav, 2))})
+    return out
 
 def ensure_trade_table(conn: sqlite3.Connection) -> None:
     """v153.1：real_trade 不在 db.py 核心 DDL（tradebot 在生产库建的）——
@@ -173,4 +220,5 @@ def overview(conn: sqlite3.Connection) -> dict:
                   " WHERE confirmed_at IS NOT NULL ORDER BY created_at DESC LIMIT 20")]
     return {"principal": principal, "cash": round(cash, 2),
             "market_value": round(mv, 2), "total_asset": round(cash + mv, 2),
-            "positions": out_pos, "trades": trades}
+            "positions": out_pos, "trades": trades,
+            "nav_curve": real_nav_curve(conn)}

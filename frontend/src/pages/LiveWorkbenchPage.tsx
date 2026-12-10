@@ -111,7 +111,6 @@ export default function LiveWorkbenchPage() {
   const [chartSym, setChartSym] = useState("");
   const [chart, setChart] = useState<any>(null);
   const [realOv, setRealOv] = useState<any>(null);
-  const [realNav, setRealNav] = useState<any[]>([]);
   const [navRange, setNavRange] = useState<"1M" | "3M" | "6M" | "ALL">("3M");
   const [newPrincipal, setNewPrincipal] = useState("");
   const [seen, markSeen] = useSeen();
@@ -127,7 +126,6 @@ export default function LiveWorkbenchPage() {
         console.error('[lw] overview 响应异常', d);
       }
     }).catch((e) => console.error('[lw] overview 拉取失败', e));
-    assistantApi.liveRealNav?.().then((n) => setRealNav(n?.points || [])).catch((e) => console.error('[lw] real-nav 拉取失败', e));
   };
   const load = () => {
     assistantApi.liveDashboard().then((d) => setData(d)).catch((e) => setErr(String(e)));
@@ -623,7 +621,7 @@ export default function LiveWorkbenchPage() {
                 </span>
               </div>
               {(() => {
-              const src = (isReal ? realNav : paper.nav_curve) || [];
+              const src = (isReal ? (realOv?.nav_curve || []) : paper.nav_curve) || [];
               const cut = { "1M": 22, "3M": 66, "6M": 132, "ALL": 100000 }[navRange] || 100000;
               const pts = src.length > cut ? src.slice(src.length - cut) : src;
               return <NavCurve points={pts} h={160} />;
