@@ -4,7 +4,7 @@
 // 数据契约（v180 后端）：{ symbol, bars: 分钟线[], daily: 日线[], marks: [{ts, side, price, quantity, source}] }
 import { useEffect, useRef, useState } from "react";
 import {
-  createChart, CandlestickSeries, AreaSeries, LineSeries,
+  createChart, CandlestickSeries, AreaSeries, LineSeries, HistogramSeries,
   ColorType, createSeriesMarkers,
   type IChartApi, type ISeriesApi, type UTCTimestamp, type SeriesMarker,
 } from "lightweight-charts";
@@ -47,7 +47,7 @@ export default function SymbolChart({ data }: { data: Data }) {
     if (!el) return;
     const srcBars = (mode === "day" ? data.daily : data.bars) || [];
     const candles = srcBars
-      .map((b) => ({ time: barTime(b), o: n(b.open), h: n(b.high), l: n(b.low), c: n(b.close) }))
+      .map((b) => ({ time: barTime(b), o: n(b.open), h: n(b.high), l: n(b.low), c: n(b.close), v: n(b.volume), amt: n((b as any).amount) }))
       .filter((b) => b.time !== null)
       .sort((a, b) => (a.time as number) - (b.time as number));
     el.innerHTML = "";
@@ -108,6 +108,37 @@ export default function SymbolChart({ data }: { data: Data }) {
     });
     markers.sort((a, b) => (a.time as number) - (b.time as number));
     if (markers.length) createSeriesMarkers(series, markers);
+    // v186 成交量副图（pane 1）+ 悬停信息卡 + 分时当日均价线
+    const volSeries = chart.addSeries(HistogramSeries, {
+      priceFormat: { type: "volume" }, priceScaleId: "vol",
+    }, 1);
+    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    volSeries.setData(candles.map((b) => ({ time: b.time as UTCTimestamp, value: b.v, color: b.c >= b.o ? "rgba(176,69,46,0.55)" : "rgba(46,125,79,0.55)" })));
+    if (mode === "area") {
+      // 当日均价线：累计成交额/累计成交量（分时图惯例）
+      let ca = 0, cv = 0;
+      const avg = candles.map((b) => { ca += b.amt; cv += b.v; return { time: b.time as UTCTimestamp, value: cv > 0 ? ca / cv : b.c }; });
+      const avgLine = chart.addSeries(LineSeries, { color: "#8a7a63", lineStyle: 2, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+      avgLine.setData(avg);
+    }
+    const tip = document.createElement("div");
+    tip.style.cssText = "position:absolute;z-index:20;pointer-events:none;background:#3d2f1f;color:#f5ecd9;font-size:11px;padding:6px 8px;border-radius:6px;display:none;line-height:1.6;white-space:nowrap";
+    el.style.position = "relative";
+    el.appendChild(tip);
+    chart.subscribeCrosshairMove((param) => {
+      const cd = param.seriesData.get(series) as any;
+      if (!param.point || !cd || !cd.time) { tip.style.display = "none"; return; }
+      const vd = param.seriesData.get(volSeries) as any;
+      const idx = candles.findIndex((b) => b.time === cd.time);
+      const prev = idx > 0 ? candles[idx - 1].c : cd.open;
+      const pct = prev ? (((cd.close - prev) / prev) * 100).toFixed(2) : "—";
+      const col = cd.close >= cd.open ? "#e8a48c" : "#a3d4b0";
+      tip.innerHTML = `开 ${cd.open.toFixed(3)} 高 ${cd.high.toFixed(3)} 低 ${cd.low.toFixed(3)} 收 <b style="color:${col}">${cd.close.toFixed(3)}（${pct}%）</b><br>量 ${(vd?.value ?? 0).toLocaleString()}`;
+      tip.style.display = "block";
+      const x = Math.min(param.point.x + 14, el.clientWidth - 190);
+      tip.style.left = x + "px";
+      tip.style.top = Math.max(param.point.y - 46, 4) + "px";
+    });
     chart.timeScale().fitContent();
     return () => { chart.remove(); };
   }, [data, mode]);
