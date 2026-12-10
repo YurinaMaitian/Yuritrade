@@ -71,7 +71,7 @@ def insert_trade(conn: sqlite3.Connection, ref: str, symbol: str, side: str,
             " confirmed_by, source, created_at)"
             " VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
             (ref, "real", symbol, side, qty, price, round(px * qty, 3),
-             fee or None, (executed_at or "")[:10], source,
+             fee if fee is not None else "",  # v172b：v161 哨兵重放——存量严格 DDL 库 fee NOT NULL，NULL 撞墙（v136 实案） (executed_at or "")[:10], source,
              datetime.now(timezone.utc).isoformat()))
         conn.commit()
     except sqlite3.IntegrityError as exc:

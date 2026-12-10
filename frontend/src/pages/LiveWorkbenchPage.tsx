@@ -135,6 +135,7 @@ const ACCOUNTS = [
 ];
 
 export default function LiveWorkbenchPage() {
+  console.log('[lw-build v173-full]');
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -150,7 +151,10 @@ export default function LiveWorkbenchPage() {
   const [resetCash, setResetCash] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [issueTitle, setIssueTitle] = useState("");
-  const [account, setAccount] = useState("advisor_portfolio");
+  const [account, setAccount] = useState<string>(
+    () => sessionStorage.getItem("lw_account") || "advisor_portfolio"
+  );
+  useEffect(() => { sessionStorage.setItem("lw_account", account); }, [account]);
   const [chartSym, setChartSym] = useState("");
   const [chart, setChart] = useState<any>(null);
   const [realOv, setRealOv] = useState<any>(null);
@@ -158,12 +162,16 @@ export default function LiveWorkbenchPage() {
   const [seen, markSeen] = useSeen();
   const timer = useRef<any>(null);
 
+  // v173：无条件每 8s 随 dashboard 一起拉 overview（原 account 守卫版在部署 bundle 中
+  // 从未发出请求且静默跳过——realOv 恒 null 显示兜底 100000 的实案）。失败必须可见：
   const refreshRealOv = () => {
-    if (account === "real") {
-      assistantApi.liveRealOverview?.().then(setRealOv).catch(() => {});
-    } else {
-      setRealOv(null);
-    }
+    assistantApi.liveRealOverview?.().then((d) => {
+      if (d && d.principal !== undefined) {
+        setRealOv(d);
+      } else {
+        console.error('[lw] overview 响应异常', d);
+      }
+    }).catch((e) => console.error('[lw] overview 拉取失败', e));
   };
   const load = () => {
     assistantApi.liveDashboard().then((d) => setData(d)).catch((e) => setErr(String(e)));
