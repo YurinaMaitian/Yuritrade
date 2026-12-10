@@ -48,7 +48,10 @@ def _norm_symbol(code_or_name: str, conn: sqlite3.Connection) -> str:
     return ""
 
 
-def _route(conn, analyzer, text, msg_time, recent_ctx):
+def _route(conn, analyzer, text, msg_time, recent_ctx):    # v177 探针：入口审计——has_analyzer/text 一眼分辨"没到 route"还是"到了"
+    audit(conn, "qq_route_entered", actor="qq_dialog",
+          detail={"has_analyzer": analyzer is not None, "text": (text or "")[:80]})
+
     prompt = (
         "你是 QQ 交易助手的路由器。当前时间：" + msg_time + "\n"
         + ("用户最近上报：" + recent_ctx + "\n" if recent_ctx else "")
@@ -65,6 +68,11 @@ def _route(conn, analyzer, text, msg_time, recent_ctx):
     # 模型 547 tok stop 正常，群内零回复零日志）。路由失败=记审计+返回 None 走兜底话术
     try:
         r = analyzer.analyze("qq_route", prompt, ROUTER_SCHEMA)
+        # v177 探针：analyze 返回解剖——ok/structured 类型/有无 error，断点定位用
+        audit(conn, "qq_route_analyzed", actor="qq_dialog",
+              detail={"ok": bool(getattr(r, "ok", False)),
+                      "structured": str(getattr(r, "structured", None))[:80],
+                      "error": str(getattr(r, "error", "") or "")[:100]})
         if not getattr(r, "ok", False):
             # v176：模型软失败（429 限流/超时等，不产生 token 也无异常）此前静默——
             # 18:05 实案：免费 preview 限流 → 零 token 零审计，只能靠推理发现
