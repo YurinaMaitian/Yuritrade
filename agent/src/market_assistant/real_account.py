@@ -157,7 +157,8 @@ def overview(conn: sqlite3.Connection) -> dict:
         val = (p["quantity"] * last) if last else None
         if val:
             mv += val
-        out_pos.append({"symbol": sym, "quantity": p["quantity"],
+        _nm = conn.execute("SELECT name FROM instrument WHERE symbol=?", (sym,)).fetchone()
+        out_pos.append({"symbol": sym, "name": (_nm[0] if _nm and _nm[0] else sym.split(".")[0]), "quantity": p["quantity"],
                         "cost": round(p["cost"], 2),
                         # v170：前端字段契约（此前输出 cost 总数，前端读 avg_cost 单价 → "—"）
                         "avg_cost": round(p["cost"] / p["quantity"], 4) if p["quantity"] else None,
@@ -165,7 +166,7 @@ def overview(conn: sqlite3.Connection) -> dict:
                         "last": last,
                         "value": round(val, 2) if val else None})
     cash = float(principal) + cash_flow
-    trades = [{"symbol": r["symbol"], "side": r["side"], "quantity": r["quantity"],
+    trades = [{"symbol": r["symbol"], "name": (conn.execute("SELECT name FROM instrument WHERE symbol=?", (r["symbol"],)).fetchone() or [r["symbol"].split(".")[0]])[0] or r["symbol"].split(".")[0], "side": r["side"], "quantity": r["quantity"],
                "price": r["price"], "traded_date": r["traded_date"]}
               for r in conn.execute(
                   "SELECT symbol, side, quantity, price, traded_date FROM real_trade"

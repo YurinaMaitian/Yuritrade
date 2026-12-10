@@ -112,6 +112,7 @@ export default function LiveWorkbenchPage() {
   const [chart, setChart] = useState<any>(null);
   const [realOv, setRealOv] = useState<any>(null);
   const [realNav, setRealNav] = useState<any[]>([]);
+  const [navRange, setNavRange] = useState<"1M" | "3M" | "6M" | "ALL">("3M");
   const [newPrincipal, setNewPrincipal] = useState("");
   const [seen, markSeen] = useSeen();
   const timer = useRef<any>(null);
@@ -162,7 +163,7 @@ export default function LiveWorkbenchPage() {
   const realPositions = isReal ? (realOv?.positions || []) : [];
   const viewPositions = isReal ? realPositions : (paper.positions || []);
   const pieItems = viewPositions.map((p: any) => ({
-    label: p.symbol,
+    label: p.name ? `${p.name}` : p.symbol,
     value: Number(p.value ?? p.market_value ?? (Number(p.quantity) * Number(p.avg_cost || p.cost_price || 0))) || 0,
   }));
 
@@ -613,12 +614,20 @@ export default function LiveWorkbenchPage() {
             <div className={`${card} xl:col-span-2`}>
               <div className="flex items-baseline justify-between">
                 <strong>{isReal ? "我的收益" : "模拟盘盈亏"}
-                  <span className="text-xs font-normal text-[#a2937c] ml-1">本金 ¥{fmt(initCash)}</span></strong>
+                  <span className="text-xs font-normal text-[#a2937c] ml-1">本金 ¥{fmt(initCash)}</span>
+                  <span className="ml-2 space-x-1">{["1M","3M","6M","ALL"].map((r) => (
+                    <button key={r} onClick={() => setNavRange(r as any)} className={`rounded px-1.5 py-0.5 text-[11px] ${navRange === r ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>{r}</button>
+                  ))}</span></strong>
                 <span className={pnl === null ? "text-[#a2937c] text-xl font-bold" : pnl >= 0 ? "text-[#2e7d4f] text-xl font-bold" : "text-[#b0452e] text-xl font-bold"}>
                   {pnl === null ? "—" : `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%`}
                 </span>
               </div>
-              <NavCurve points={isReal ? realNav : paper.nav_curve} h={160} />
+              {(() => {
+              const src = (isReal ? realNav : paper.nav_curve) || [];
+              const cut = { "1M": 22, "3M": 66, "6M": 132, "ALL": 100000 }[navRange] || 100000;
+              const pts = src.length > cut ? src.slice(src.length - cut) : src;
+              return <NavCurve points={pts} h={160} />;
+            })()}
             </div>
             <div className={card}>
               {isReal && (
@@ -639,7 +648,7 @@ export default function LiveWorkbenchPage() {
                   ? <div className="text-[12px] text-[#a2937c] py-6 text-center">空仓{isReal ? `（现金 ¥${fmt(realOv?.cash ?? 0)}）` : cashNote(paper)}</div>
                   : <Pie items={pieItems} />}
               </div>
-              <div className="text-xs text-[#a2937c] mt-2">现金 ¥{fmt(isReal ? (realOv?.cash ?? 0) : paper.cash)}</div>
+              <div className="text-xs text-[#a2937c] mt-2">现金 ¥{fmt(isReal ? (realOv?.cash ?? 0) : paper.cash)} · 总盈亏 {isReal && realOv ? `${(((Number(realOv.total_asset) / Number(realOv.principal || 1)) - 1) * 100).toFixed(2)}%` : "—"}</div>
             </div>
           </div>
 
@@ -651,10 +660,10 @@ export default function LiveWorkbenchPage() {
                 <div className="mt-2">
                   <table className="w-full text-[12px]">
                     <thead><tr className="text-[#a2937c] text-left">
-                      <th className="py-1">标的</th><th>数量</th><th>成本</th><th>买入日</th><th>K线</th></tr></thead>
+                      <th className="py-1">标的</th><th>数量</th><th>成本</th><th>浮盈</th><th>买入日</th><th>K线</th></tr></thead>
                     <tbody>{viewPositions.map((p: any, i: number) => (
                       <tr key={i} className="border-t border-[#e8dcc8]">
-                        <td className="py-1">{p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.avg_cost ? Number(p.avg_cost).toFixed(3) : (p.cost_price ?? "—")}</td><td>{p.first_buy_date ?? p.acquired_date ?? "—"}</td>
+                        <td className="py-1">{p.name ? `${p.name}【${p.symbol.split(".")[0]}】` : p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.avg_cost ? Number(p.avg_cost).toFixed(3) : (p.cost_price ?? "—")}</td><td className={(Number(p.value ?? 0) - Number(p.cost ?? 0)) >= 0 ? "text-[#b0452e]" : "text-[#2e7d4f]"}>{p.value != null ? `${((Number(p.value) - Number(p.cost ?? 0)) >= 0 ? "+" : "")}${(Number(p.value ?? 0) - Number(p.cost ?? 0)).toFixed(2)}` : "—"}</td><td>{p.first_buy_date ?? p.acquired_date ?? "—"}</td>
                         <td><button onClick={() => setChartSym(p.symbol)}
                           className={`rounded px-2 py-0.5 text-[13px] ${chartSym === p.symbol ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>看图</button></td>
                       </tr>))}
@@ -682,7 +691,7 @@ export default function LiveWorkbenchPage() {
                   <thead><tr className="text-[#a2937c] text-left"><th>日期</th><th>标的</th><th>方向</th><th>量</th><th>价</th></tr></thead>
                   <tbody>{fills.map((f: any, i: number) => (
                     <tr key={i} className="border-t border-[#e8dcc8]">
-                      <td>{isReal ? (f.traded_date || "") : (f.source_ts || "").slice(5, 16)}</td><td>{f.symbol}</td>
+                      <td>{isReal ? (f.traded_date || "") : (f.source_ts || "").slice(5, 16)}</td><td>{f.name ? `${f.name}【${f.symbol.split(".")[0]}】` : f.symbol}</td>
                       <td className={f.side === "buy" ? "text-[#b0452e]" : "text-[#2e7d4f]"}>{f.side === "buy" ? "买" : "卖"}</td>
                       <td>{fmt(f.quantity)}</td><td>{isReal ? f.price : f.price}{!isReal && f.fee ? ` /费${f.fee}` : ""}</td>
                     </tr>))}
