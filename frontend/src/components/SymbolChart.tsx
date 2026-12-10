@@ -16,8 +16,14 @@ type Data = { bars?: Bar[]; daily?: Bar[]; marks?: Mark[] };
 // "2026-12-10T09:31" / "2026-12-10" → 本地时区 UNIX 秒（用户 CST，与 bar 时间一致）
 function toTime(s?: string): UTCTimestamp | null {
   if (!s) return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(s);
+  // v188：感知时区后缀——"+00:00"/"Z" 结尾按 UTC 解析（Date.parse 处理偏移），裸串本地构造
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s);
   if (!m) return null;
+  const rest = s.slice(m[0].length);
+  if (/([+-]\d{2}:?\d{2}|Z)$/.test(rest) || rest.includes("+00:00")) {
+    const p = Date.parse(s.includes("T") ? s : s.replace(" ", "T"));
+    if (!Number.isNaN(p)) return Math.floor(p / 1000) as UTCTimestamp;
+  }
   const d = m[4]
     ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
     : new Date(+m[1], +m[2] - 1, +m[3]);
@@ -58,6 +64,7 @@ export default function SymbolChart({ data }: { data: Data }) {
     const chart: IChartApi = createChart(el, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: TXT, fontSize: 10 },
+      localization: { locale: "zh-CN", timeZone: "Asia/Shanghai" },  // v187：库默认 UTC 渲染，北京时间对齐
       grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
       crosshair: { mode: 0, vertLine: { labelBackgroundColor: "#3d2f1f" }, horzLine: { labelBackgroundColor: "#3d2f1f" } },
       rightPriceScale: { borderColor: "#e8dcc8" },
@@ -130,10 +137,19 @@ export default function SymbolChart({ data }: { data: Data }) {
       if (!param.point || !cd || !cd.time) { tip.style.display = "none"; return; }
       const vd = param.seriesData.get(volSeries) as any;
       const idx = candles.findIndex((b) => b.time === cd.time);
-      const prev = idx > 0 ? candles[idx - 1].c : cd.open;
-      const pct = prev ? (((cd.close - prev) / prev) * 100).toFixed(2) : "—";
-      const col = cd.close >= cd.open ? "#e8a48c" : "#a3d4b0";
-      tip.innerHTML = `开 ${cd.open.toFixed(3)} 高 ${cd.high.toFixed(3)} 低 ${cd.low.toFixed(3)} 收 <b style="color:${col}">${cd.close.toFixed(3)}（${pct}%）</b><br>量 ${(vd?.value ?? 0).toLocaleString()}`;
+      let html: string;
+      if (cd.value !== undefined) {
+        // v188 分时（area）形态：仅价+涨跌幅+量（修复 151 条 toFixed 崩溃——area 点无 OHLC）
+        const prev = idx > 0 ? candles[idx - 1].c : Number(cd.value);
+        const pct = prev ? (((Number(cd.value) - prev) / prev) * 100).toFixed(2) : "—";
+        html = `价 <b>${Number(cd.value).toFixed(3)}（${pct}%）</b><br>量 ${(vd?.value ?? 0).toLocaleString()}`;
+      } else {
+        const prev = idx > 0 ? candles[idx - 1].c : Number(cd.open ?? 0);
+        const pct = prev ? (((Number(cd.close) - prev) / prev) * 100).toFixed(2) : "—";
+        const col = Number(cd.close) >= Number(cd.open) ? "#e8a48c" : "#a3d4b0";
+        html = `开 ${Number(cd.open).toFixed(3)} 高 ${Number(cd.high).toFixed(3)} 低 ${Number(cd.low).toFixed(3)} 收 <b style="color:${col}">${Number(cd.close).toFixed(3)}（${pct}%）</b><br>量 ${(vd?.value ?? 0).toLocaleString()}`;
+      }
+      tip.innerHTML = html;
       tip.style.display = "block";
       const x = Math.min(param.point.x + 14, el.clientWidth - 190);
       tip.style.left = x + "px";
