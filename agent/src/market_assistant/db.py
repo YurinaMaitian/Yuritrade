@@ -661,23 +661,8 @@ CREATE INDEX IF NOT EXISTS idx_fin_fact_lookup
 
 # P4 迁移：真实成交上报（append-only）与真实持仓。
 # 不提供 UPDATE/DELETE 入口——历史记录永不得修改（REAL-002）。
-_SCHEMA_P4 = """
-CREATE TABLE IF NOT EXISTS real_trade (
-    trade_id     TEXT PRIMARY KEY,
-    account_id   TEXT NOT NULL,
-    symbol       TEXT NOT NULL,
-    side         TEXT NOT NULL,               -- buy / sell
-    quantity     INTEGER NOT NULL,
-    price        TEXT NOT NULL,               -- Decimal 字符串
-    amount       TEXT NOT NULL,
-    fee          TEXT NOT NULL,
-    traded_date  TEXT NOT NULL,               -- 成交交易日
-    confirmed_at TEXT,                        -- NULL = 待确认，不得入账
-    confirmed_by TEXT,
-    source       TEXT NOT NULL DEFAULT 'manual_web',
-    created_at   TEXT NOT NULL
-);
-
+from .real_trade_ddl import REAL_TRADE_DDL  # v160：real_trade DDL 唯一权威（见模块 docstring）
+_SCHEMA_P4 = REAL_TRADE_DDL + """
 CREATE TABLE IF NOT EXISTS real_position (
     account_id TEXT NOT NULL,
     symbol     TEXT NOT NULL,
