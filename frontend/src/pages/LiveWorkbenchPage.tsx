@@ -1,3 +1,4 @@
+import SymbolChart from "@/components/SymbolChart";
 import { useEffect, useMemo, useRef, useState } from "react";
 // ChatPanel 见文件底部
 import { assistantApi } from "@/lib/assistantApi";
@@ -66,54 +67,6 @@ function Pie({ items, size = 150 }: { items: { label: string; value: number }[];
   );
 }
 
-function CandleChart({ bars, marks }: { bars: any[]; marks: any[] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  if (!bars || bars.length === 0)
-    return <div className="text-xs text-[#a2937c] py-8 text-center">该标的暂无 K 线数据</div>;
-  const show = bars.slice(-120);
-  const W = 720, H = 200, pad = 8;
-  const highs = show.map((b) => Number(b.high)), lows = show.map((b) => Number(b.low));
-  const max = Math.max(...highs), min = Math.min(...lows), span = max - min || 1;
-  const bw = (W - pad * 2) / show.length;
-  const x = (i: number) => pad + i * bw + bw / 2;
-  const y = (p: number) => H - pad - ((p - min) / span) * (H - pad * 2);
-  const markTs = new Map(marks.map((m) => [String(m.ts).slice(0, 16), m]));
-  return (
-    <div ref={ref} className="overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[560px]">
-        {show.map((b, i) => {
-          const o = Number(b.open), c = Number(b.close);
-          const up = c >= o;
-          const color = up ? "#b0452e" : "#2e7d4f";
-          const ts = String(b.bar_end_ts).slice(0, 16);
-          const mark = markTs.get(ts);
-          return (
-            <g key={i}>
-              <line x1={x(i)} y1={y(Number(b.high))} x2={x(i)} y2={y(Number(b.low))} stroke={color} strokeWidth="1" />
-              <rect x={x(i) - bw * 0.35} y={y(Math.max(o, c))} width={bw * 0.7}
-                height={Math.max(1, Math.abs(y(o) - y(c)))} fill={color} />
-              {mark && (
-                <g>
-                  <circle cx={x(i)} cy={y(Number(mark.price))} r="6" fill={mark.side === "buy" ? "#b0452e" : "#2e7d4f"} stroke="#fff" strokeWidth="1.5" />
-                  <text x={x(i)} y={y(Number(mark.price)) - 9} textAnchor="middle" fontSize="9" fontWeight="bold"
-                    fill={mark.side === "buy" ? "#b0452e" : "#2e7d4f"}>
-                    {mark.side === "buy" ? "B" : "S"}
-                  </text>
-                </g>
-              )}
-            </g>
-          );
-        })}
-        <text x={pad} y="12" fontSize="9" fill="#a2937c">{max.toFixed(2)}</text>
-        <text x={pad} y={H - 2} fontSize="9" fill="#a2937c">{min.toFixed(2)}</text>
-      </svg>
-      <div className="text-xs text-[#a2937c] mt-1">
-        最近 {show.length} 根 bar · B=买入成交 S=卖出成交（悬停标记看价格）
-        {marks.length > 0 && <span className="ml-2">该标的历史成交 {marks.length} 笔</span>}
-      </div>
-    </div>
-  );
-}
 
 const SEEN_KEY = "ma_seen_files";
 function useSeen() {
@@ -710,7 +663,7 @@ export default function LiveWorkbenchPage() {
             {chartSym && chart && (
               <div className="mt-4 pt-3 border-t border-[#e8dcc8]">
                 <div className="text-[12px] text-[#a2937c] mb-1">{chart.symbol} · {account === "real" ? "真实" : "模拟"}成交标注</div>
-                <CandleChart bars={chart.bars} marks={chart.marks} />
+                <SymbolChart data={chart} />
               </div>
             )}
             {chartSym && !chart && <div className="text-[12px] text-[#a2937c] mt-2">加载 {chartSym} K 线中…</div>}

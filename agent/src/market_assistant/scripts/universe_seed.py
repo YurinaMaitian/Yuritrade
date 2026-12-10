@@ -265,9 +265,14 @@ def backfill(conn: sqlite3.Connection, days: int = 120, limit: int = 0,
     todo = []
     for r in rows:
         try:
-            have = conn.execute(
-                "SELECT COUNT(DISTINCT substr(bar_end_ts,1,10)) FROM minute_bar"
+            # v182 freshness 跳过：最新日线 >= 昨天视为新鲜跳过；旧逻辑"已有≥days 天
+            # 就跳过"使 12-07 播种过的 5224 只永远冻结（515880 止于 12-04 实案）
+            latest = conn.execute(
+                "SELECT MAX(substr(bar_end_ts,1,10)) FROM minute_bar"
                 " WHERE symbol=? AND source=?", (r["symbol"], SRC)).fetchone()[0]
+            yday = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
+            fresh = bool(latest) and str(latest) >= yday
+            have = 2 if fresh else 0   # 复用 have 变量：fresh → 2 >= days 跳过
         except sqlite3.OperationalError:   # 空库/未迁移 → 视为 0 天
             have = 0
         if have < days:
