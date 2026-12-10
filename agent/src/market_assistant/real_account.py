@@ -12,10 +12,7 @@ from .db import audit
 _DEFAULT_PRINCIPAL = "100000"
 
 
-TRADE_DDL = """CREATE TABLE IF NOT EXISTS real_trade(
- trade_id TEXT PRIMARY KEY, account_id TEXT, symbol TEXT, side TEXT,
- quantity INTEGER, price TEXT, amount TEXT, fee TEXT, traded_date TEXT,
- confirmed_at TEXT, confirmed_by TEXT, source TEXT, created_at TEXT)"""
+from .real_trade_ddl import REAL_TRADE_DDL as TRADE_DDL  # v160：唯一权威在 real_trade_ddl.py
 
 
 def ensure_trade_table(conn: sqlite3.Connection) -> None:
@@ -48,8 +45,6 @@ def set_principal(conn: sqlite3.Connection, principal, actor: str = "user") -> s
     p = str(principal)
     if not p.isdigit() or int(p) <= 0:
         raise ValueError("本金必须是正整数")
-    # v157：PK 是 (name, at)，时间戳作 at 会让 OR REPLACE 永不命中——每次 set 插新行，
-    # 而 get 无 ORDER BY 拿到的是首行（第一次设的值）。改为固定 at='default' 真单行 upsert。
     conn.execute("INSERT OR REPLACE INTO system_metric(name, at, value_json) VALUES(?,?,?)",
                  ("real_principal", "default",
                   json.dumps({"principal": p})))
@@ -76,7 +71,8 @@ def insert_trade(conn: sqlite3.Connection, ref: str, symbol: str, side: str,
             " confirmed_by, source, created_at)"
             " VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
             (ref, "real", symbol, side, qty, price, round(px * qty, 3),
-             fee or None, (executed_at or "")[:10], source,
+             # v160：fee 用 "" 哨兵——存量严格 DDL 库 fee NOT NULL，NULL 撞墙（v136/v158 实案）
+             fee if fee is not None else "", (executed_at or "")[:10], source,
              datetime.now(timezone.utc).isoformat()))
         conn.commit()
     except sqlite3.IntegrityError as exc:
@@ -94,16 +90,16 @@ def insert_trade(conn: sqlite3.Connection, ref: str, symbol: str, side: str,
 
 
 def confirm_trade(conn: sqlite3.Connection, ref: str, by: str = "qq") -> bool:
-    """确认入账：填 confirmed_at（幂等——只确认未确认的）。"""
+    """确认入账：填 confirmed_at。返回【本次是否完成确认】——v161 语义修正：
+    旧实现返回"当前是否已确认"，重复确认永远 True，拒绝分支死代码
+    （v136 实案：第二次确认仍回"已确认入账"）。rowcount=0 = 不存在或已确认，均拒绝。"""
     ensure_trade_table(conn)
-    conn.execute(
+    cur = conn.execute(
         "UPDATE real_trade SET confirmed_at=?, confirmed_by=?"
         " WHERE trade_id=? AND confirmed_at IS NULL",
         (datetime.now(timezone.utc).isoformat(), by, ref))
     conn.commit()
-    row = conn.execute("SELECT confirmed_at IS NOT NULL FROM real_trade"
-                       " WHERE trade_id=?", (ref,)).fetchone()
-    return bool(row and row[0])
+    return cur.rowcount > 0
 
 
 def _last_price(conn: sqlite3.Connection, sym: str):
