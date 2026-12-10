@@ -462,20 +462,33 @@ def symbol_chart(conn: sqlite3.Connection, symbol: str,
     sym = symbol.strip().upper()
     if not sym:
         raise ValueError("symbol 必填")
-    bars = conn.execute(
+    # v180 双源分离：分钟线（分时/日内在用）与 akshare_daily 日线分桶返回——
+    # 旧实现不区分 source 把日线和分钟线按时间戳混排，K线形状被污染（用户"K线明显错误"实案）
+    minute_rows = conn.execute(
         "SELECT bar_end_ts, open, high, low, close, volume FROM minute_bar"
-        " WHERE symbol = ? ORDER BY bar_end_ts DESC LIMIT ?", (sym, limit)
-    ).fetchall()
-    bars = list(reversed(bars))
-    marks = conn.execute(
-        "SELECT symbol, side, quantity, price, source_ts FROM paper_fill"
+        " WHERE symbol = ? AND source != 'akshare_daily'"
+        " ORDER BY bar_end_ts DESC LIMIT ?", (sym, limit)).fetchall()
+    daily_rows = conn.execute(
+        "SELECT bar_end_ts, open, high, low, close, volume FROM minute_bar"
+        " WHERE symbol = ? AND source = 'akshare_daily'"
+        " ORDER BY bar_end_ts DESC LIMIT 250", (sym,)).fetchall()
+    # v180 marks 双账户：模拟成交 + 真实已确认成交（真实成交标 source=real，前端双色渲染）
+    paper_marks = conn.execute(
+        "SELECT source_ts AS ts, side, price, quantity FROM paper_fill"
         " WHERE account_id = ? AND symbol = ? ORDER BY source_ts",
         (fills_account, sym)).fetchall()
+    real_marks = conn.execute(
+        "SELECT traded_date || 'T15:00' AS ts, side, price, quantity"
+        " FROM real_trade WHERE confirmed_at IS NOT NULL AND symbol = ?"
+        " ORDER BY traded_date", (sym,)).fetchall()
+    marks = [dict(m, source="paper") for m in paper_marks]
+    marks += [dict(m, source="real") for m in real_marks]
     return {
         "symbol": sym,
-        "bars": [dict(r) for r in bars],
-        "marks": [{"ts": m["source_ts"], "side": m["side"],
-                   "price": m["price"], "quantity": m["quantity"]}
+        "bars": [dict(r) for r in reversed(minute_rows)],
+        "daily": [dict(r) for r in reversed(daily_rows)],
+        "marks": [{"ts": m["ts"], "side": m["side"], "price": m["price"],
+                   "quantity": m["quantity"], "source": m["source"]}
                   for m in marks],
     }
 

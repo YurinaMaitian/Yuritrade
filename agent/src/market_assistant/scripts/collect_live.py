@@ -61,6 +61,31 @@ def main() -> None:
 
     symbols = [(s.strip(), "sse" if s.strip().startswith(("6", "5")) else "szse")
                for s in args.symbols.split(",") if s.strip()]
+
+    # v180 自动行情池：每轮把 参数 ∪ 自选 ∪ 模拟持仓 ∪ 真实持仓 ∪ 当日候选 并入采集列表，
+    # 池子自己长——消灭"买了新票系统就瞎"类人工维护（588170 手工加 unit 是最后一次）。
+    def _to_code6(sym: str):
+        s = (sym or "").strip().upper().replace(".SH", "").replace(".SZ", "")
+        return s if s else None
+
+    def _pool_symbols(base):
+        pool = {s for s, _ in base}
+        def _add(rows):
+            for (sym,) in rows:
+                c6 = _to_code6(sym)
+                if c6 and c6[0] in "03568":
+                    pool.add(c6)
+        for q in (
+            "SELECT symbol FROM user_watch",
+            "SELECT DISTINCT symbol FROM position_lot",
+            "SELECT DISTINCT symbol FROM real_trade WHERE confirmed_at IS NOT NULL",
+            "SELECT symbol FROM candidate_list WHERE list_date = (SELECT MAX(list_date) FROM candidate_list)",
+        ):
+            try:
+                _add(conn.execute(q).fetchall())
+            except Exception:
+                pass   # 表不存在/迁移未跑：该层并集跳过（SRC-008 隔离）
+        return [(s, "sse" if s.startswith(("6", "5")) else "szse") for s in sorted(pool)]
     lc = LiveCollector(conn, cfg, Collector(conn), analyzer)
     print(f"实时采集启动：{[s for s, _ in symbols]}，间隔 {args.interval}s（Ctrl+C 停止）")
     try:
@@ -69,7 +94,17 @@ def main() -> None:
                 n = lc.tick(s6, col, args.since)
                 print(f"{s6}: 新文档 {n}")
         else:
-            lc.run(symbols, args.since, interval_seconds=args.interval)
+            # v180：动态池主循环（等价 lc.run，但每轮重算池）
+            while not lc._stop:
+                dyn = _pool_symbols(symbols)
+                if [s for s, _ in dyn] != [s for s, _ in symbols]:
+                    print(f"行情池自动扩展：{[s for s, _ in dyn]}", flush=True)
+                    symbols = dyn
+                for s6, col in symbols:
+                    if lc._stop:
+                        break
+                    lc.tick(s6, col, args.since)
+                lc.sleep(args.interval)
     except KeyboardInterrupt:
         print("停止")
     print(f"统计：轮询 {lc.stats.polls}，新文档 {lc.stats.new_docs}，快推 {lc.stats.pushed}，"
