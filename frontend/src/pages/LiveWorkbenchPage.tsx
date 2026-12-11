@@ -13,7 +13,7 @@ function fmt(n: any) {
 
 function NavCurve({ points, h = 120 }: { points: { day: string; nav: string }[]; h?: number }) {
   if (!points || points.length < 2)
-    return <div className="text-xs text-[#a2937c] py-8 text-center">NAV 数据将从开盘后积累（当前 {points?.length ?? 0} 个点）</div>;
+    return <div className="text-xs text-ink-faint py-8 text-center">NAV 数据将从开盘后积累（当前 {points?.length ?? 0} 个点）</div>;
   const vals = points.map((p) => Number(p.nav));
   const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
   const W = 640;
@@ -59,7 +59,7 @@ function Pie({ items, size = 150 }: { items: { label: string; value: number }[];
           <li key={i} className="flex items-center gap-1">
             <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: colors[i % colors.length] }} />
             <span>{it.label}</span>
-            <span className="text-[#a2937c] ml-1">{((it.value / total) * 100).toFixed(0)}%</span>
+            <span className="text-ink-faint ml-1">{((it.value / total) * 100).toFixed(0)}%</span>
           </li>
         ))}
       </ul>
@@ -88,7 +88,7 @@ const ACCOUNTS = [
 ];
 
 export default function LiveWorkbenchPage() {
-  console.log('[lw-build v173-full]');
+  console.log('[lw-build v232-ledger');
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -144,8 +144,8 @@ export default function LiveWorkbenchPage() {
     }
   }, [tab, chartSym, account]);
 
-  if (err) return <p className="text-xs text-[#b0452e] p-4">工作台加载失败: {err}</p>;
-  if (!data) return <p className="text-xs text-[#a2937c] p-4">实时工作台连接中…</p>;
+  if (err) return <p className="text-xs text-verm p-4">工作台加载失败: {err}</p>;
+  if (!data) return <p className="text-xs text-ink-faint p-4">实时工作台连接中…</p>;
 
   const u = data.usage || { today: {}, total: {} };
   const paper = data.paper || { nav_curve: [], positions: [], recent_fills: [] };
@@ -165,12 +165,15 @@ export default function LiveWorkbenchPage() {
     value: Number(p.value ?? p.market_value ?? (Number(p.quantity) * Number(p.avg_cost || p.cost_price || 0))) || 0,
   }));
 
-  const card = "rounded-xl bg-[#faf6ef] p-4 dark:bg-[#2a251e] min-w-0";
-  const big = "text-2xl font-bold tabular-nums leading-tight";
-  const label = "text-[13px] text-[#a2937c] mb-1";
+  const card = "rounded-xl bg-card p-4 dark:bg-ink min-w-0";
+  const big = "text-2xl stat-num font-bold tabular-nums leading-tight";
+  const label = "text-[13px] text-ink-faint mb-1";
   const listBox = "mt-2 space-y-1 max-h-44 overflow-y-auto pr-1 text-[12px]";
   const tabCls = (t: Tab) =>
-    `px-4 py-1.5 rounded-lg text-[13px] ${tab === t ? "bg-[#3d2f1f] text-[#faf6ef] font-bold" : "bg-[#f5ecd9] text-[#6b5844] hover:bg-[#e8dcc8]"}`;
+    `px-4 py-1.5 text-[13px] font-serif tracking-wide border-b-2 -mb-px transition-colors ${
+      tab === t
+        ? "border-ink text-ink font-bold"
+        : "border-transparent text-ink-faint hover:text-ink hover:border-line-strong"}`;
 
   const addNote = () => {
     if (!note.trim()) return;
@@ -192,12 +195,17 @@ export default function LiveWorkbenchPage() {
 
   return (
     <div className="p-5 space-y-4 w-full" style={{ maxWidth: "1500px" }}>
-      <div className="flex items-center gap-2 flex-wrap">
-        <h1 className="text-xl font-bold tracking-tight">实时工作台</h1>
-        <span className="rounded bg-[#fde8e8] px-1.5 py-0.5 text-xs text-[#b0452e]">真实自动交易已禁用</span>
-        {msg && <span className="text-[13px] text-[#2e7d4f]">{msg}</span>}
+      <div className="flex items-center gap-3 flex-wrap">
+        {/* v232 数字账房 · 朱砂印标识 */}
+        <span className="display-serif inline-flex h-9 w-9 items-center justify-center rounded-[3px] bg-verm text-[15px] text-paper shadow-[2px_2px_0_rgba(42,37,30,0.25)]" title="Yuritrade 账房">账</span>
+        <div>
+          <h1 className="text-xl tracking-tight">实时工作台</h1>
+          <div className="-mt-0.5 text-[10px] tracking-[0.3em] text-ink-faint">YURITRADE · 数字账房</div>
+        </div>
+        <span className="rounded bg-verm-wash px-1.5 py-0.5 text-xs text-verm">真实自动交易已禁用</span>
+        {msg && <span className="text-[13px] text-pine">{msg}</span>}
         <div className="flex-1" />
-        <div className="flex gap-1.5">
+        <div className="flex gap-0.5 border-b border-line">
           {(["overview", "intel", "portfolio", "picks"] as Tab[]).map((t) => (
             <button key={t} onClick={() => setTab(t)} className={tabCls(t)}>
               {t === "overview" ? "总览" : t === "intel" ? "情报" : t === "audit" ? "审计" : t === "portfolio" ? "持仓与收益" : "它看好的"}
@@ -206,7 +214,7 @@ export default function LiveWorkbenchPage() {
         </div>
         {!isReal && (
         <button onClick={() => setShowReset(true)}
-          className="rounded border border-[#e8dcc8] px-2 py-1 text-[13px] text-[#b0452e] hover:bg-[#fde8e8]">
+          className="rounded border border-line px-2 py-1 text-[13px] text-verm hover:bg-verm-wash">
           重置模拟仓…
         </button>
       )}
@@ -218,21 +226,21 @@ export default function LiveWorkbenchPage() {
             <h3 className="text-base font-semibold mb-2">今日漏斗</h3>
             <div className="text-sm leading-6">
               {data.pipeline ? Object.entries(data.pipeline.stages || {}).map(([k, v]: [string, any]) => (
-                <div key={k} className="flex gap-3 border-b border-[#f5efe3] py-1">
-                  <span className="w-44 text-[#a2937c]">{k}</span>
-                  <span className={v == null ? "text-[#a2937c]" : "font-medium"}>{v == null ? "— 未采集" : v}</span>
+                <div key={k} className="flex gap-3 border-b border-card py-1">
+                  <span className="w-44 text-ink-faint">{k}</span>
+                  <span className={v == null ? "text-ink-faint" : "font-medium"}>{v == null ? "— 未采集" : v}</span>
                 </div>
-              )) : <div className="text-[#a2937c]">无数据</div>}
+              )) : <div className="text-ink-faint">无数据</div>}
             </div>
           </section>
           <section>
             <h3 className="text-base font-semibold mb-2">审计动作时间线（最近 30 条）</h3>
             {(data.audit_trail || []).map((r: any, i: number) => (
-              <div key={i} className="text-sm leading-6 border-b border-[#f5efe3] py-1 flex gap-2 min-w-0">
-                <span className="text-[#a2937c] shrink-0">{r.at}</span>
-                <span className="text-[#4a6d8c] shrink-0">{r.actor}</span>
+              <div key={i} className="text-sm leading-6 border-b border-card py-1 flex gap-2 min-w-0">
+                <span className="text-ink-faint shrink-0">{r.at}</span>
+                <span className="text-ink-soft shrink-0">{r.actor}</span>
                 <span className="font-medium shrink-0">{r.action}</span>
-                <span className="text-[#8a7d63] truncate">{r.detail}</span>
+                <span className="text-ink-faint truncate">{r.detail}</span>
               </div>
             ))}
           </section>
@@ -240,20 +248,20 @@ export default function LiveWorkbenchPage() {
       )}
       {tab === "intel" && (
         <div className="max-w-3xl mx-auto">
-          <div className="flex gap-1 mb-4 border-b border-[#e8dcc8] sticky top-0 z-20" style={{ backgroundColor: "inherit" }}>
+          <div className="flex gap-1 mb-4 border-b border-line sticky top-0 z-20" style={{ backgroundColor: "inherit" }}>
             {([["briefs","简报"],["cards","解读卡"],["signals","信号"],["issues","议题"],["hypotheses","假设"],["discovery","发现流"]] as [string,string][]).map(([id, label]) => (
               <button key={id} onClick={() => setIntelTab(id)}
-                className={"px-3 py-1.5 text-sm rounded-t " + (intelTab === id ? "bg-[#6b5d43] text-white" : "text-[#8a7d63] hover:bg-[#f5efe3]")}>
+                className={"px-3 py-1.5 text-sm rounded-t " + (intelTab === id ? "bg-ink-soft text-white" : "text-ink-faint hover:bg-card")}>
                 {label}
               </button>
             ))}
           </div>
           {intelTab === "briefs" && <section>
             <h3 className="text-base font-semibold mb-2">简报</h3>
-            {(data.briefings || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无简报</div>}
+            {(data.briefings || []).length === 0 && <div className="text-sm text-ink-faint">暂无简报</div>}
             {(data.briefings || []).slice(0, 10).map((b: any) => (
-              <article key={b.notif_id} className="mb-4 pb-4 border-b border-[#eee5d5]">
-                <div className="text-sm text-[#a2937c]">{b.created_at} · {b.status}</div>
+              <article key={b.notif_id} className="mb-4 pb-4 border-b border-wash">
+                <div className="text-sm text-ink-faint">{b.created_at} · {b.status}</div>
                 <h4 className="text-base font-medium mt-1">{b.title}</h4>
                 <p className="text-sm leading-6 whitespace-pre-wrap mt-1">{b.body}</p>
               </article>
@@ -261,25 +269,25 @@ export default function LiveWorkbenchPage() {
           </section>}
           {intelTab === "cards" && <section>
             <h3 className="text-base font-semibold mb-2">解读卡</h3>
-            {(data.cards || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无解读卡</div>}
+            {(data.cards || []).length === 0 && <div className="text-sm text-ink-faint">暂无解读卡</div>}
             {(data.cards || []).map((c: any) => (
-              <article key={c.card_id} className="mb-4 pb-4 border-b border-[#eee5d5]">
-                <div className="text-sm text-[#a2937c]">{c.created_at} · <span className={c.importance === "critical" ? "text-[#8a2f2f] font-bold" : c.importance === "high" ? "text-[#b06a2f] font-medium" : ""}>{c.importance}</span>{c.wake_status !== "archive" ? <span className="text-[#8a2f2f] font-medium"> · 已唤醒</span> : ""}</div>
-                <h4 className={"text-base mt-1 font-semibold " + (c.importance === "critical" ? "text-[#8a2f2f]" : c.importance === "high" ? "text-[#6b4a1f]" : "text-[#3d3428]")}>{c.theme}</h4>
+              <article key={c.card_id} className="mb-4 pb-4 border-b border-wash">
+                <div className="text-sm text-ink-faint">{c.created_at} · <span className={c.importance === "critical" ? "text-verm-deep font-bold" : c.importance === "high" ? "text-gold-warm font-medium" : ""}>{c.importance}</span>{c.wake_status !== "archive" ? <span className="text-verm-deep font-medium"> · 已唤醒</span> : ""}</div>
+                <h4 className={"text-base mt-1 font-semibold " + (c.importance === "critical" ? "text-verm-deep" : c.importance === "high" ? "text-gold" : "text-ink")}>{c.theme}</h4>
                 <p className="text-sm leading-6 mt-1">{c.what}</p>
-                {c.why && <p className="text-sm leading-6 text-[#8a6a1f] mt-1">影响：{c.why}</p>}
-                {c.watch && <p className="text-sm leading-6 text-[#5a7d4a] mt-1">盯：{c.watch}</p>}
+                {c.why && <p className="text-sm leading-6 text-gold mt-1">影响：{c.why}</p>}
+                {c.watch && <p className="text-sm leading-6 text-pine mt-1">盯：{c.watch}</p>}
               </article>
             ))}
           </section>}
           {intelTab === "signals" && <section>
             <h3 className="text-base font-semibold mb-2">信号（消息×候选碰撞）</h3>
-            {(data.signals || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无信号</div>}
+            {(data.signals || []).length === 0 && <div className="text-sm text-ink-faint">暂无信号</div>}
             {(data.signals || []).map((sg: any) => (
-              <div key={sg.signal_id} className="text-sm leading-6 py-1.5 border-b border-[#f5efe3]">
-                <span className={sg.importance === "critical" ? "text-[#8a2f2f] font-bold" : "text-[#b06a2f] font-medium"}>{sg.importance}</span>{" "}
+              <div key={sg.signal_id} className="text-sm leading-6 py-1.5 border-b border-card">
+                <span className={sg.importance === "critical" ? "text-verm-deep font-bold" : "text-gold-warm font-medium"}>{sg.importance}</span>{" "}
                 <span className="font-medium">{sg.symbol}</span>
-                <span className="text-[#a2937c]">（候选#{sg.candidate_rank}）</span>{" "}
+                <span className="text-ink-faint">（候选#{sg.candidate_rank}）</span>{" "}
                 {sg.title}
               </div>
             ))}
@@ -290,36 +298,36 @@ export default function LiveWorkbenchPage() {
               <div className="flex items-center gap-1">
                 <input value={issueTitle} onChange={(e) => setIssueTitle(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && issueTitle.trim()) { assistantApi.liveCreateIssue({ title: issueTitle.trim() }).then(() => { setMsg("已立项：" + issueTitle.trim()); setIssueTitle(""); load(); }); } }}
-                  placeholder="议题标题，回车立项" className="text-xs px-2 py-1 rounded border border-[#d8cdb8] bg-white w-44 focus:outline-none focus:border-[#6b5d43]" />
+                  placeholder="议题标题，回车立项" className="text-xs px-2 py-1 rounded border border-line-strong bg-white w-44 focus:outline-none focus:border-ink-soft" />
                 <button disabled={!issueTitle.trim()} onClick={() => {
                   assistantApi.liveCreateIssue({ title: issueTitle.trim() }).then(() => { setMsg("已立项：" + issueTitle.trim()); setIssueTitle(""); load(); });
-                }} className="text-xs px-2 py-1 rounded bg-[#6b5d43] text-white hover:bg-[#5a4d37] disabled:opacity-40">➕ 立项</button>
+                }} className="text-xs px-2 py-1 rounded bg-ink-soft text-white hover:bg-ink-soft disabled:opacity-40">➕ 立项</button>
               </div>
             </div>
-            {(data.issues || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无论题（position_risk 卡 / 同主题≥2 卡 / critical 自动立项，或点右上手动立项）</div>}
+            {(data.issues || []).length === 0 && <div className="text-sm text-ink-faint">暂无论题（position_risk 卡 / 同主题≥2 卡 / critical 自动立项，或点右上手动立项）</div>}
             {(data.issues || []).map((it: any) => (
-              <article key={it.issue_id} className="mb-4 pb-4 border-b border-[#eee5d5]">
-                <div className="text-sm text-[#a2937c]">{it.week_bucket} · {it.status === "monitoring" ? "跟踪中" : it.status === "resolved" ? "✅ 已结案" : it.status === "stale" ? "⌛ 无进展结案" : it.status}{it.calibration ? ` · 校准=${it.calibration.calibration}(${Math.round((it.calibration.hit_rate || 0) * 100)}%)` : ""}</div>
+              <article key={it.issue_id} className="mb-4 pb-4 border-b border-wash">
+                <div className="text-sm text-ink-faint">{it.week_bucket} · {it.status === "monitoring" ? "跟踪中" : it.status === "resolved" ? "✅ 已结案" : it.status === "stale" ? "⌛ 无进展结案" : it.status}{it.calibration ? ` · 校准=${it.calibration.calibration}(${Math.round((it.calibration.hit_rate || 0) * 100)}%)` : ""}</div>
                 <h4 className="text-base font-semibold mt-1">{it.title}</h4>
-                {it.summary && <div className="mt-1 text-sm leading-6 bg-[#faf6ef] border border-[#eee5d5] rounded p-2">
-                  <span className="text-[#a2937c] text-xs">摘要 v{it.summary.version}{it.summary_versions > 1 ? `（共${it.summary_versions}版）` : ""}：</span>{it.summary.content}
-                  {it.summary.what_changed && <div className="text-xs text-[#8a7d63] mt-1">Δ {it.summary.what_changed}</div>}
+                {it.summary && <div className="mt-1 text-sm leading-6 bg-card border border-wash rounded p-2">
+                  <span className="text-ink-faint text-xs">摘要 v{it.summary.version}{it.summary_versions > 1 ? `（共${it.summary_versions}版）` : ""}：</span>{it.summary.content}
+                  {it.summary.what_changed && <div className="text-xs text-ink-faint mt-1">Δ {it.summary.what_changed}</div>}
                 </div>}
                 <div className="mt-1 space-y-0.5">
                   {(it.nodes || []).map((n: any, j: number) => (
                     <div key={j} className="text-sm">
-                      <span className={n.done ? "text-[#2e7d4f]" : "text-[#a2937c]"}>{n.done ? "✓" : "○"}</span>{" "}
-                      <span className={n.done ? "" : "text-[#8a7d63]"}>{n.definition}</span>
+                      <span className={n.done ? "text-pine" : "text-ink-faint"}>{n.done ? "✓" : "○"}</span>{" "}
+                      <span className={n.done ? "" : "text-ink-faint"}>{n.definition}</span>
                     </div>
                   ))}
                 </div>
                 {(it.evidence || []).length > 0 && <div className="mt-2">
-                  <div className="text-xs text-[#a2937c] mb-1">证据队列（{it.evidence.length}）</div>
+                  <div className="text-xs text-ink-faint mb-1">证据队列（{it.evidence.length}）</div>
                   <div className="max-h-40 overflow-y-auto space-y-1">
                     {it.evidence.map((e: any, j: number) => (
-                      <div key={j} className="text-xs leading-5 border-l-2 border-[#d8cdb8] pl-2">
-                        <span className="text-[#a2937c]">{e.added_at}</span>{" "}{e.title}
-                        {e.node_name ? <span className="text-[#2e7d4f]"> →{e.node_name}</span> : ""}
+                      <div key={j} className="text-xs leading-5 border-l-2 border-line-strong pl-2">
+                        <span className="text-ink-faint">{e.added_at}</span>{" "}{e.title}
+                        {e.node_name ? <span className="text-pine"> →{e.node_name}</span> : ""}
                       </div>
                     ))}
                   </div>
@@ -329,22 +337,22 @@ export default function LiveWorkbenchPage() {
           </section>}
           {intelTab === "hypotheses" && <section>
             <h3 className="text-base font-semibold mb-2">假设（经验登记册）</h3>
-            {(data.hypotheses || []).length === 0 && <div className="text-sm text-[#a2937c]">暂无——在"问 Trader"框说"我认为/我觉得/经验…"自动登记</div>}
+            {(data.hypotheses || []).length === 0 && <div className="text-sm text-ink-faint">暂无——在"问 Trader"框说"我认为/我觉得/经验…"自动登记</div>}
             {(data.hypotheses || []).map((hz: any) => (
-              <article key={hz.hypothesis_id} className="mb-3 pb-3 border-b border-[#eee5d5]">
-                <div className="text-sm text-[#a2937c]">{hz.created_at} · 把握 {hz.confidence}{hz.resolve_by ? ` · ${hz.resolve_by}前验证` : ""}</div>
+              <article key={hz.hypothesis_id} className="mb-3 pb-3 border-b border-wash">
+                <div className="text-sm text-ink-faint">{hz.created_at} · 把握 {hz.confidence}{hz.resolve_by ? ` · ${hz.resolve_by}前验证` : ""}</div>
                 <h4 className="text-sm font-semibold mt-0.5">{hz.title}</h4>
-                <p className="text-sm leading-6 text-[#6b5d43]">{hz.claim}</p>
-                {hz.brier != null && <p className="text-sm">判定：{hz.outcome} · Brier <span className={parseFloat(hz.brier) < 0.25 ? "text-[#2e7d4f] font-medium" : "text-[#8a2f2f] font-medium"}>{hz.brier}</span></p>}
+                <p className="text-sm leading-6 text-ink-soft">{hz.claim}</p>
+                {hz.brier != null && <p className="text-sm">判定：{hz.outcome} · Brier <span className={parseFloat(hz.brier) < 0.25 ? "text-pine font-medium" : "text-verm-deep font-medium"}>{hz.brier}</span></p>}
               </article>
             ))}
           </section>}
           {intelTab === "discovery" && <section>
             <h3 className="text-base font-semibold mb-2">发现流</h3>
             {(data.discovery || []).map((d: any) => (
-              <div key={d.discovery_id} className="text-sm leading-6 py-1 border-b border-[#f5efe3]">
-                <span className="text-[#a2937c]">{d.local_ts}</span>{" "}
-                <span className={d.adapter_id === "l2_flash" ? "text-[#4a6d8c]" : "text-[#b06a2f]"}>{d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}</span>{" "}
+              <div key={d.discovery_id} className="text-sm leading-6 py-1 border-b border-card">
+                <span className="text-ink-faint">{d.local_ts}</span>{" "}
+                <span className={d.adapter_id === "l2_flash" ? "text-ink-soft" : "text-gold-warm"}>{d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}</span>{" "}
                 {d.canonical_url ? <a href={d.canonical_url} target="_blank" rel="noreferrer" className="hover:underline">{d.title}</a> : d.title}
               </div>
             ))}
@@ -354,7 +362,7 @@ export default function LiveWorkbenchPage() {
               document.querySelectorAll(".overflow-auto, .overflow-y-auto").forEach((el) =>
                 el.scrollTo({ top: 0, behavior: "smooth" }));
             }}
-            className="fixed bottom-6 right-6 z-30 w-10 h-10 rounded-full bg-[#6b5d43] text-white shadow-lg hover:bg-[#5a4d37] text-lg">↑</button>
+            className="fixed bottom-6 right-6 z-30 w-10 h-10 rounded-full bg-ink-soft text-white shadow-lg hover:bg-ink-soft text-lg">↑</button>
         </div>
       )}
       {tab === "overview" && (
@@ -371,7 +379,7 @@ export default function LiveWorkbenchPage() {
               <div key={t} className={card}>
                 <div className={label}>{t}</div>
                 <div className={big}>{v}</div>
-                <div className="text-xs text-[#a2937c] mt-0.5">{s}</div>
+                <div className="text-xs text-ink-faint mt-0.5">{s}</div>
               </div>
             ))}
           </div>
@@ -390,13 +398,13 @@ export default function LiveWorkbenchPage() {
             <div className={card}>
               <strong>📰 重要事件及证据</strong>
               <div className="mt-1 space-y-1 max-h-44 overflow-y-auto">
-                {(data.cards || []).length === 0 && <div className="text-[12px] text-[#a2937c]">暂无解读卡（盘中随深读条目产出）</div>}
+                {(data.cards || []).length === 0 && <div className="text-[12px] text-ink-faint">暂无解读卡（盘中随深读条目产出）</div>}
                 {(data.cards || []).slice(0, 8).map((c: any) => (
                   <div key={c.card_id} className="text-[12px] min-w-0">
-                    <span className="text-[#a2937c]">{String(c.created_at).slice(6)}</span>{" "}
-                    <span className={c.wake_status !== "archive" ? "text-[#8a2f2f] font-medium" : "font-medium"}>{c.theme}</span>
-                    <div className="text-[#6b5d43]">{c.what}</div>
-                    {c.why ? <div className="text-[11px] text-[#8a6a1f]">影响：{c.why}</div> : null}
+                    <span className="text-ink-faint">{String(c.created_at).slice(6)}</span>{" "}
+                    <span className={c.wake_status !== "archive" ? "text-verm-deep font-medium" : "font-medium"}>{c.theme}</span>
+                    <div className="text-ink-soft">{c.what}</div>
+                    {c.why ? <div className="text-[11px] text-gold">影响：{c.why}</div> : null}
                   </div>
                 ))}
               </div>
@@ -406,13 +414,13 @@ export default function LiveWorkbenchPage() {
               <div className="mt-1 space-y-1 max-h-44 overflow-y-auto text-[12px]">
                 {(data.activity?.wakes || []).filter((w: any) => w.kind !== "scheduler").slice(0, 6).map((w: any, i: number) => (
                   <div key={i} className="min-w-0">
-                    <span className="text-[#a2937c]">{String(w.bar_ts || "").slice(6)}</span>{" "}
-                    <span className="font-medium">{w.symbol}</span> <span className="text-[#8a6a1f]">{w.wake_reason}</span>
+                    <span className="text-ink-faint">{String(w.bar_ts || "").slice(6)}</span>{" "}
+                    <span className="font-medium">{w.symbol}</span> <span className="text-gold">{w.wake_reason}</span>
                   </div>
                 ))}
                 {(data.activity?.wakes || []).filter((w: any) => w.kind !== "scheduler").length === 0 &&
-                  <div className="text-[#a2937c]">无 Trader 唤醒（调度心跳已折叠至活动流水）</div>}
-                <div className="text-[#a2937c]">今日漏斗 feature_ready {fmt(data.pipeline?.stages?.feature_ready)} / trigger {fmt(data.pipeline?.stages?.trigger)} / order {fmt(data.pipeline?.stages?.order)}</div>
+                  <div className="text-ink-faint">无 Trader 唤醒（调度心跳已折叠至活动流水）</div>}
+                <div className="text-ink-faint">今日漏斗 feature_ready {fmt(data.pipeline?.stages?.feature_ready)} / trigger {fmt(data.pipeline?.stages?.trigger)} / order {fmt(data.pipeline?.stages?.order)}</div>
               </div>
             </div>
           </div>
@@ -421,14 +429,14 @@ export default function LiveWorkbenchPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             <div className={card}>
               <strong>决策便利贴</strong>
-              {board.theses?.length === 0 && <div className="text-[12px] text-[#a2937c] mt-2">暂无活跃决策</div>}
+              {board.theses?.length === 0 && <div className="text-[12px] text-ink-faint mt-2">暂无活跃决策</div>}
               <div className="max-h-44 overflow-y-auto mt-2 space-y-2">
                 {board.theses?.map((t: any) => (
-                  <div key={t.thesis_id} className="rounded-lg bg-[#fffdf5] border border-[#e8dcc8] p-2.5 text-[12px]">
+                  <div key={t.thesis_id} className="rounded-lg bg-card border border-line p-2.5 text-[12px]">
                     <div className="flex justify-between"><strong>{t.symbol}</strong>
-                      <span className="text-[#a2937c] text-xs">{t.playbook_id}</span></div>
+                      <span className="text-ink-faint text-xs">{t.playbook_id}</span></div>
                     <div className="mt-0.5">{t.thesis_statement}</div>
-                    <div className="text-[#b0452e] mt-1 text-[13px]">
+                    <div className="text-verm mt-1 text-[13px]">
                       失效 {JSON.parse(t.invalidation_json || "[]")[0]?.below ?? "—"} · 至 {String(t.valid_until || "").slice(5, 16)}
                     </div>
                   </div>
@@ -436,14 +444,14 @@ export default function LiveWorkbenchPage() {
               </div>
               <div className="flex gap-1 pt-3">
                 <input value={note} onChange={(e) => setNote(e.target.value)}
-                  placeholder="写张便签" className="flex-1 rounded border border-[#e8dcc8] bg-transparent px-2 py-1.5 text-[12px]" />
-                <button onClick={addNote} className="rounded bg-[#e8dcc8] px-3 text-[12px] shrink-0">贴上</button>
+                  placeholder="写张便签" className="flex-1 rounded border border-line bg-transparent px-2 py-1.5 text-[12px]" />
+                <button onClick={addNote} className="rounded bg-line px-3 text-[12px] shrink-0">贴上</button>
               </div>
               <div className="max-h-20 overflow-y-auto mt-2 space-y-1">
                 {board.pinned_notes?.map((n: any) => (
-                  <div key={n.note_id} className="rounded-lg bg-[#f5ecd9] px-2 py-1.5 text-[12px] flex justify-between gap-2">
+                  <div key={n.note_id} className="rounded-lg bg-wash px-2 py-1.5 text-[12px] flex justify-between gap-2">
                     <span>📌 {n.content}</span>
-                    <button onClick={() => assistantApi.liveUnpin(n.note_id).then(load)} className="text-[#a2937c] hover:text-[#b0452e] shrink-0">×</button>
+                    <button onClick={() => assistantApi.liveUnpin(n.note_id).then(load)} className="text-ink-faint hover:text-verm shrink-0">×</button>
                   </div>
                 ))}
               </div>
@@ -452,42 +460,42 @@ export default function LiveWorkbenchPage() {
             <div className={card}>
               <strong className="text-[13px]">收集文件（官方公告）</strong>
               <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
-                {data.files?.length === 0 && <div className="text-[#a2937c]">暂无</div>}
+                {data.files?.length === 0 && <div className="text-ink-faint">暂无</div>}
                 {data.files?.map((f: any) => (
                   <div key={f.doc_id} className="flex gap-2 min-w-0">
-                    <span className="text-[#a2937c] shrink-0">{String(f.fetched_at || "").slice(5, 10)}</span>
+                    <span className="text-ink-faint shrink-0">{String(f.fetched_at || "").slice(5, 10)}</span>
                     {f.source_url ? (
                       <a href={f.source_url} target="_blank" rel="noreferrer" onClick={() => markSeen(f.doc_id)}
                         title={f.title + "（点击在新标签打开原文）"}
                         className={`truncate underline decoration-dotted underline-offset-2 ${
-                          seen.has(f.doc_id) ? "text-[#a2937c]" : "text-[#3d2f1f] hover:text-[#8a6a1f]"}`}>
+                          seen.has(f.doc_id) ? "text-ink-faint" : "text-ink hover:text-gold"}`}>
                         {f.title}
                       </a>
                     ) : (
                       <button onClick={() => markSeen(f.doc_id)} title={f.title}
                         className={`truncate text-left underline decoration-dotted underline-offset-2 ${
-                          seen.has(f.doc_id) ? "text-[#a2937c]" : "text-[#3d2f1f] hover:text-[#8a6a1f]"}`}>
+                          seen.has(f.doc_id) ? "text-ink-faint" : "text-ink hover:text-gold"}`}>
                         {f.title}
                       </button>
                     )}
                   </div>
                 ))}
               </div>
-              <div className="text-xs text-[#a2937c] mt-2">灰色=已读；点击在新标签打开原文</div>
+              <div className="text-xs text-ink-faint mt-2">灰色=已读；点击在新标签打开原文</div>
             </div>
 
             <div className={card}>
               <strong className="text-[13px]">发现（快讯·热榜·社交）</strong>
               <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
-                {data.discovery?.length === 0 && <div className="text-[#a2937c]">暂无线索（worker 每 ~5 分钟轮询）</div>}
+                {data.discovery?.length === 0 && <div className="text-ink-faint">暂无线索（worker 每 ~5 分钟轮询）</div>}
                 {data.discovery?.map((d: any) => (
                   <div key={d.discovery_id} className="min-w-0">
-                    {d.local_ts && <span className="text-[#a2937c] text-xs">{d.local_ts}</span>}{" "}
-                    <span className="text-[#a2937c] text-xs">
+                    {d.local_ts && <span className="text-ink-faint text-xs">{d.local_ts}</span>}{" "}
+                    <span className="text-ink-faint text-xs">
                       {d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}
                     </span>{" "}
                     {d.canonical_url ? (
-                      <a href={d.canonical_url} target="_blank" rel="noreferrer" className="truncate hover:text-[#8a6a1f]">
+                      <a href={d.canonical_url} target="_blank" rel="noreferrer" className="truncate hover:text-gold">
                         {d.title}
                       </a>
                     ) : (
@@ -507,26 +515,26 @@ export default function LiveWorkbenchPage() {
                   <div className="space-y-1 mb-2">
                     {data.briefings.slice(0, 6).map((b: any) => (
                       <div key={b.notif_id} className="min-w-0">
-                        <div className="text-xs text-[#a2937c]">
+                        <div className="text-xs text-ink-faint">
                           {String(b.created_at || "").slice(11, 16)} · 简报 · {b.status}
                         </div>
                         <div className="truncate">{b.title}</div>
-                        <div className="text-[13px] text-[#8a6a1f] whitespace-pre-wrap">{b.body}</div>
+                        <div className="text-[13px] text-gold whitespace-pre-wrap">{b.body}</div>
                       </div>
                     ))}
                   </div>
                 )}
-                {data.reviews?.length === 0 && <div className="text-[#a2937c]">暂无（EOD 后生成）</div>}
+                {data.reviews?.length === 0 && <div className="text-ink-faint">暂无（EOD 后生成）</div>}
                 {data.reviews?.map((r: any) => (
                   <div key={r.review_id} className="flex justify-between items-center gap-2">
                     <span className="truncate">{r.plan_date} 复盘</span>
                     <a href={`/api/assistant/live/review-export?plan_date=${r.plan_date}`} download
-                      className="shrink-0 rounded border border-[#e8dcc8] px-1.5 text-[13px] hover:bg-[#f5ecd9]">下载</a>
+                      className="shrink-0 rounded border border-line px-1.5 text-[13px] hover:bg-wash">下载</a>
                   </div>
                 ))}
               </div>
               {board.premarket?.[0] && (
-                <div className="text-xs text-[#a2937c] pt-2 mt-2 border-t border-[#e8dcc8]">
+                <div className="text-xs text-ink-faint pt-2 mt-2 border-t border-line">
                   盘前 {board.premarket[0].plan_date}: {board.premarket[0].plan_note || "—"}
                 </div>
               )}
@@ -537,16 +545,16 @@ export default function LiveWorkbenchPage() {
               <div className="flex gap-1 mt-2">
                 <input value={watchSym} onChange={(e) => setWatchSym(e.target.value)}
                   placeholder="如 600176 / 515880"
-                  className="flex-1 rounded border border-[#e8dcc8] bg-transparent px-2 py-1 text-[12px]" />
-                <button onClick={addWatch} className="rounded bg-[#e8dcc8] px-2 text-[12px] shrink-0">加</button>
+                  className="flex-1 rounded border border-line bg-transparent px-2 py-1 text-[12px]" />
+                <button onClick={addWatch} className="rounded bg-line px-2 text-[12px] shrink-0">加</button>
               </div>
               <div className="mt-2 space-y-1 max-h-40 overflow-y-auto text-[12px]">
-                {data.watch?.length === 0 && <div className="text-[#a2937c]">还没关注任何标的</div>}
+                {data.watch?.length === 0 && <div className="text-ink-faint">还没关注任何标的</div>}
                 {data.watch?.map((w: any) => (
                   <div key={w.symbol} className="flex justify-between">
                     <span>{w.symbol}</span>
                     <button onClick={() => assistantApi.liveRemoveWatch(w.symbol).then(load)}
-                      className="text-[#a2937c] hover:text-[#b0452e]">×</button>
+                      className="text-ink-faint hover:text-verm">×</button>
                   </div>
                 ))}
               </div>
@@ -555,39 +563,39 @@ export default function LiveWorkbenchPage() {
             <div className={card}>
               <strong className="text-[13px]">Trader 活动流水</strong>
               <details open className="mt-2">
-                <summary className="text-[13px] text-[#a2937c] cursor-pointer">唤醒 {data.activity?.wakes?.length ?? 0} 次（最近）</summary>
+                <summary className="text-[13px] text-ink-faint cursor-pointer">唤醒 {data.activity?.wakes?.length ?? 0} 次（最近）</summary>
                 <div className="mt-1 space-y-1 max-h-32 overflow-y-auto pr-1 text-[12px]">
                   {(data.activity?.wakes || []).map((w: any, i: number) => (
                     <div key={i} className={"min-w-0" + (w.kind === "scheduler" ? " opacity-50" : "")}>
-                      <span className="text-[#a2937c] text-xs">{String(w.bar_ts || w.created_at || "").slice(5, 16)}</span>{" "}
+                      <span className="text-ink-faint text-xs">{String(w.bar_ts || w.created_at || "").slice(5, 16)}</span>{" "}
                       <span className="font-medium">{w.kind === "scheduler" ? "（调度心跳）" : w.symbol}</span>{" "}
-                      <span className="text-[#8a6a1f]">{w.kind === "scheduler" ? "本时段无实质变化" : w.wake_reason}</span>
+                      <span className="text-gold">{w.kind === "scheduler" ? "本时段无实质变化" : w.wake_reason}</span>
                     </div>
                   ))}
-                  {(data.activity?.wakes || []).length === 0 && <div className="text-[#a2937c]">暂无唤醒（上游今日：发现 {data.pipeline?.stages?.discovery_saved ?? "-"} / 唤醒 {data.pipeline?.stages?.wake ?? "-"} / Trader 调用 {data.pipeline?.stages?.actual_agent_call ?? "-"}）</div>}
+                  {(data.activity?.wakes || []).length === 0 && <div className="text-ink-faint">暂无唤醒（上游今日：发现 {data.pipeline?.stages?.discovery_saved ?? "-"} / 唤醒 {data.pipeline?.stages?.wake ?? "-"} / Trader 调用 {data.pipeline?.stages?.actual_agent_call ?? "-"}）</div>}
                 </div>
               </details>
               <details className="mt-2">
-                <summary className="text-[13px] text-[#a2937c] cursor-pointer">行动/审议 {data.activity?.decisions?.length ?? 0} 次</summary>
+                <summary className="text-[13px] text-ink-faint cursor-pointer">行动/审议 {data.activity?.decisions?.length ?? 0} 次</summary>
                 <div className="mt-1 space-y-1 max-h-32 overflow-y-auto pr-1 text-[12px]">
                   {(data.activity?.decisions || []).map((d: any, i: number) => (
                     <div key={i} className="min-w-0">
-                      <span className="text-[#a2937c] text-xs">{String(d.as_of || "").slice(5, 16)}</span>{" "}
+                      <span className="text-ink-faint text-xs">{String(d.as_of || "").slice(5, 16)}</span>{" "}
                       <span className="font-medium">{d.symbol ?? "?"}</span>{" "}
-                      <span className={d.status === "SUPERSEDED" ? "text-[#a2937c]" : "text-[#2e7d4f]"}>{d.status}</span>
+                      <span className={d.status === "SUPERSEDED" ? "text-ink-faint" : "text-pine"}>{d.status}</span>
                     </div>
                   ))}
-                  {(data.activity?.decisions || []).length === 0 && <div className="text-[#a2937c]">暂无审议（上游今日：EntryPlan {data.pipeline?.stages?.entry_plan ?? "-"} / 订单 {data.pipeline?.stages?.order ?? "-"} / 候选 {data.pipeline?.stages?.candidate ?? "-"}）</div>}
+                  {(data.activity?.decisions || []).length === 0 && <div className="text-ink-faint">暂无审议（上游今日：EntryPlan {data.pipeline?.stages?.entry_plan ?? "-"} / 订单 {data.pipeline?.stages?.order ?? "-"} / 候选 {data.pipeline?.stages?.candidate ?? "-"}）</div>}
                 </div>
               </details>
               <details className="mt-2">
-                <summary className="text-[13px] text-[#a2937c] cursor-pointer">心里话（否决/翻转眼理由）</summary>
+                <summary className="text-[13px] text-ink-faint cursor-pointer">心里话（否决/翻转眼理由）</summary>
                 <div className="mt-1 space-y-1 max-h-28 overflow-y-auto pr-1 text-[12px]">
-                  {data.thoughts?.length === 0 && <div className="text-[#a2937c]">暂无</div>}
+                  {data.thoughts?.length === 0 && <div className="text-ink-faint">暂无</div>}
                   {data.thoughts?.map((t: any, i: number) => (
                     <div key={i}>
-                      <span className="text-[#a2937c] text-xs">{String(t.at || "").slice(5, 16)}</span>{" "}
-                      <span className="text-[#b0452e]">{t.symbol ?? ""}</span> {t.reason ?? t.detail ?? JSON.stringify(t).slice(0, 80)}
+                      <span className="text-ink-faint text-xs">{String(t.at || "").slice(5, 16)}</span>{" "}
+                      <span className="text-verm">{t.symbol ?? ""}</span> {t.reason ?? t.detail ?? JSON.stringify(t).slice(0, 80)}
                     </div>
                   ))}
                 </div>
@@ -604,23 +612,23 @@ export default function LiveWorkbenchPage() {
             <div className="flex gap-1.5">
               {ACCOUNTS.map((a) => (
                 <button key={a.id} onClick={() => { setAccount(a.id); setChartSym(""); setChart(null); }}
-                  className={`px-3 py-1 rounded-lg text-[12px] ${account === a.id ? "bg-[#3d2f1f] text-[#faf6ef] font-bold" : "bg-[#f5ecd9] text-[#6b5844]"}`}>
+                  className={`px-3 py-1 rounded-lg text-[12px] ${account === a.id ? "bg-ink text-card font-bold" : "bg-wash text-ink-soft"}`}>
                   {a.label}
                 </button>
               ))}
             </div>
-            {isReal && <span className="text-[13px] text-[#8a6a1f]">真实账户数据来自你的成交上报（QQ/网页），上报入口明天接通</span>}
+            {isReal && <span className="text-[13px] text-gold">真实账户数据来自你的成交上报（QQ/网页），上报入口明天接通</span>}
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
             <div className={`${card} xl:col-span-2`}>
               <div className="flex items-baseline justify-between">
                 <strong>{isReal ? "我的收益" : "模拟盘盈亏"}
-                  <span className="text-xs font-normal text-[#a2937c] ml-1">本金 ¥{fmt(initCash)}</span>
+                  <span className="text-xs font-normal text-ink-faint ml-1">本金 ¥{fmt(initCash)}</span>
                   <span className="ml-2 space-x-1">{["1M","3M","6M","ALL"].map((r) => (
-                    <button key={r} onClick={() => setNavRange(r as any)} className={`rounded px-1.5 py-0.5 text-[11px] ${navRange === r ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>{r}</button>
+                    <button key={r} onClick={() => setNavRange(r as any)} className={`rounded px-1.5 py-0.5 text-[11px] ${navRange === r ? "bg-ink text-white" : "bg-wash"}`}>{r}</button>
                   ))}</span></strong>
-                <span className={pnl === null ? "text-[#a2937c] text-xl font-bold" : pnl >= 0 ? "text-[#2e7d4f] text-xl font-bold" : "text-[#b0452e] text-xl font-bold"}>
+                <span className={pnl === null ? "text-ink-faint text-xl font-bold" : pnl >= 0 ? "text-pine text-xl font-bold" : "text-verm text-xl font-bold"}>
                   {pnl === null ? "—" : `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}%`}
                 </span>
               </div>
@@ -635,51 +643,51 @@ export default function LiveWorkbenchPage() {
               {isReal && (
                 <div className="flex items-center gap-1 mt-1 mb-1">
                   <input value={newPrincipal} onChange={(e) => setNewPrincipal(e.target.value)}
-                    placeholder="本金金额" className="text-xs px-2 py-1 rounded border border-[#d8cdb8] bg-white w-24" />
+                    placeholder="本金金额" className="text-xs px-2 py-1 rounded border border-line-strong bg-white w-24" />
                   <button onClick={() => {
                     const v = newPrincipal.trim();
                     if (!v) return;
                     assistantApi.liveSetPrincipal?.(v).then(() => { setMsg("本金已更新"); setNewPrincipal(""); load(); }).catch((e) => setMsg(String(e)));
-                  }} className="text-xs px-2 py-1 rounded bg-[#6b5d43] text-white hover:bg-[#5a4d37]">设本金</button>
-                  <span className="text-xs text-[#a2937c]">现金 ¥{realCash !== null ? fmt(realCash) : "—"} · 市值 ¥{realMv !== null ? fmt(realMv) : "—"}</span>
+                  }} className="text-xs px-2 py-1 rounded bg-ink-soft text-white hover:bg-ink-soft">设本金</button>
+                  <span className="text-xs text-ink-faint">现金 ¥{realCash !== null ? fmt(realCash) : "—"} · 市值 ¥{realMv !== null ? fmt(realMv) : "—"}</span>
                 </div>
               )}
               <strong className="text-[13px]">持仓分布</strong>
               <div className="mt-3">
                 {pieItems.length === 0
-                  ? <div className="text-[12px] text-[#a2937c] py-6 text-center">空仓{isReal ? `（现金 ¥${fmt(realOv?.cash ?? 0)}）` : cashNote(paper)}</div>
+                  ? <div className="text-[12px] text-ink-faint py-6 text-center">空仓{isReal ? `（现金 ¥${fmt(realOv?.cash ?? 0)}）` : cashNote(paper)}</div>
                   : <Pie items={pieItems} />}
               </div>
-              <div className="text-xs text-[#a2937c] mt-2">现金 ¥{fmt(isReal ? (realOv?.cash ?? 0) : paper.cash)} · 总盈亏 {isReal && realOv ? `${(((Number(realOv.total_asset) / Number(realOv.principal || 1)) - 1) * 100).toFixed(2)}%` : "—"}</div>
+              <div className="text-xs text-ink-faint mt-2">现金 ¥{fmt(isReal ? (realOv?.cash ?? 0) : paper.cash)} · 总盈亏 {isReal && realOv ? `${(((Number(realOv.total_asset) / Number(realOv.principal || 1)) - 1) * 100).toFixed(2)}%` : "—"}</div>
             </div>
           </div>
 
           <div className={`${card}`}>
             <strong className="text-[13px]">持仓明细 & K 线</strong>
             {viewPositions.length === 0
-              ? <div className="text-[12px] text-[#a2937c] mt-2">暂无持仓{isReal ? "（上报成交后显示）" : ""}</div>
+              ? <div className="text-[12px] text-ink-faint mt-2">暂无持仓{isReal ? "（上报成交后显示）" : ""}</div>
               : (
                 <div className="mt-2">
                   <table className="w-full text-[12px]">
-                    <thead><tr className="text-[#a2937c] text-left">
+                    <thead><tr className="text-ink-faint text-left">
                       <th className="py-1">标的</th><th>数量</th><th>成本</th><th>浮盈</th><th>买入日</th><th>K线</th></tr></thead>
                     <tbody>{viewPositions.map((p: any, i: number) => (
-                      <tr key={i} className="border-t border-[#e8dcc8]">
-                        <td className="py-1">{p.name ? `${p.name}【${p.symbol.split(".")[0]}】` : p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.avg_cost ? Number(p.avg_cost).toFixed(3) : (p.cost_price ?? "—")}</td><td className={(Number(p.value ?? 0) - Number(p.cost ?? 0)) >= 0 ? "text-[#b0452e]" : "text-[#2e7d4f]"}>{p.value != null ? `${((Number(p.value) - Number(p.cost ?? 0)) >= 0 ? "+" : "")}${(Number(p.value ?? 0) - Number(p.cost ?? 0)).toFixed(2)}` : "—"}</td><td>{p.first_buy_date ?? p.acquired_date ?? "—"}</td>
+                      <tr key={i} className="border-t border-line">
+                        <td className="py-1">{p.name ? `${p.name}【${p.symbol.split(".")[0]}】` : p.symbol}</td><td>{fmt(p.quantity)}</td><td>{p.avg_cost ? Number(p.avg_cost).toFixed(3) : (p.cost_price ?? "—")}</td><td className={(Number(p.value ?? 0) - Number(p.cost ?? 0)) >= 0 ? "text-verm" : "text-pine"}>{p.value != null ? `${((Number(p.value) - Number(p.cost ?? 0)) >= 0 ? "+" : "")}${(Number(p.value ?? 0) - Number(p.cost ?? 0)).toFixed(2)}` : "—"}</td><td>{p.first_buy_date ?? p.acquired_date ?? "—"}</td>
                         <td><button onClick={() => setChartSym(p.symbol)}
-                          className={`rounded px-2 py-0.5 text-[13px] ${chartSym === p.symbol ? "bg-[#3d2f1f] text-white" : "bg-[#f5ecd9]"}`}>看图</button></td>
+                          className={`rounded px-2 py-0.5 text-[13px] ${chartSym === p.symbol ? "bg-ink text-white" : "bg-wash"}`}>看图</button></td>
                       </tr>))}
                     </tbody>
                   </table>
                 </div>
               )}
             {chartSym && chart && (
-              <div className="mt-4 pt-3 border-t border-[#e8dcc8]">
-                <div className="text-[12px] text-[#a2937c] mb-1">{chart.symbol} · {account === "real" ? "真实" : "模拟"}成交标注</div>
+              <div className="mt-4 pt-3 border-t border-line">
+                <div className="text-[12px] text-ink-faint mb-1">{chart.symbol} · {account === "real" ? "真实" : "模拟"}成交标注</div>
                 <SymbolChart data={chart} />
               </div>
             )}
-            {chartSym && !chart && <div className="text-[12px] text-[#a2937c] mt-2">加载 {chartSym} K 线中…</div>}
+            {chartSym && !chart && <div className="text-[12px] text-ink-faint mt-2">加载 {chartSym} K 线中…</div>}
           </div>
 
           {(() => {
@@ -690,11 +698,11 @@ export default function LiveWorkbenchPage() {
               <strong className="text-[13px]">成交记录（最近 {fills.length} 笔）</strong>
               <div className="max-h-52 overflow-y-auto mt-2">
                 <table className="w-full text-[12px]">
-                  <thead><tr className="text-[#a2937c] text-left"><th>日期</th><th>标的</th><th>方向</th><th>量</th><th>价</th></tr></thead>
+                  <thead><tr className="text-ink-faint text-left"><th>日期</th><th>标的</th><th>方向</th><th>量</th><th>价</th></tr></thead>
                   <tbody>{fills.map((f: any, i: number) => (
-                    <tr key={i} className="border-t border-[#e8dcc8]">
+                    <tr key={i} className="border-t border-line">
                       <td>{isReal ? (f.traded_date || "") : (f.source_ts || "").slice(5, 16)}</td><td>{f.name ? `${f.name}【${f.symbol.split(".")[0]}】` : f.symbol}</td>
-                      <td className={f.side === "buy" ? "text-[#b0452e]" : "text-[#2e7d4f]"}>{f.side === "buy" ? "买" : "卖"}</td>
+                      <td className={f.side === "buy" ? "text-verm" : "text-pine"}>{f.side === "buy" ? "买" : "卖"}</td>
                       <td>{fmt(f.quantity)}</td><td>{isReal ? f.price : f.price}{!isReal && f.fee ? ` /费${f.fee}` : ""}</td>
                     </tr>))}
                   </tbody>
@@ -710,45 +718,45 @@ export default function LiveWorkbenchPage() {
         <div className={card}>
           <div className="flex items-baseline justify-between">
             <strong>它看好的</strong>
-            <span className="text-[13px] text-[#a2937c]">每晚 15:10 全市场筛选（流动性/均线）+ LLM 深研；红=反对证据多，绿=支持多；展开行=论据原文与板块</span>
+            <span className="text-[13px] text-ink-faint">每晚 15:10 全市场筛选（流动性/均线）+ LLM 深研；红=反对证据多，绿=支持多；展开行=论据原文与板块</span>
           </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-[12px] min-w-[640px]">
-              <thead><tr className="text-[#a2937c] text-left">
+              <thead><tr className="text-ink-faint text-left">
                 <th className="py-1.5">日期</th><th>代码</th><th>等级</th><th>分档</th><th>动作</th></tr></thead>
               <tbody>
                 {data.candidates?.length === 0 && (
-                  <tr><td colSpan={5} className="py-6 text-center text-[#a2937c]">
+                  <tr><td colSpan={5} className="py-6 text-center text-ink-faint">
                     暂无候选——明早全市场宇宙播种后，每晚 20:00 自动更新
                   </td></tr>)}
                 {data.candidates?.map((c: any, i: number) => (
                   <Fragment key={i}>
-                  <tr className="border-t border-[#e8dcc8]">
+                  <tr className="border-t border-line">
                     <td className="py-1.5">{c.night}</td>
-                    <td className="font-medium">{c.symbol ?? "—"}<span className="text-[#a2937c]"> {c.name}</span>
-                      {c.sector ? <span className="ml-1 rounded bg-[#eee5d5] px-1 text-[11px] text-[#8a6a1f]">{c.sector}</span> : null}
+                    <td className="font-medium">{c.symbol ?? "—"}<span className="text-ink-faint"> {c.name}</span>
+                      {c.sector ? <span className="ml-1 rounded bg-wash px-1 text-[11px] text-gold">{c.sector}</span> : null}
                     </td>
                     <td>{c.grade ?? "—"}</td>
-                    <td><span className={String(c.tier).startsWith("候选") ? "text-[#2e7d4f] font-bold" : "text-[#8a6a1f]"}>{c.tier}</span></td>
+                    <td><span className={String(c.tier).startsWith("候选") ? "text-pine font-bold" : "text-gold"}>{c.tier}</span></td>
                     <td>
                       {c.support_n != null ? (
                         <span>支持{c.support_n}/反对{c.against_n}</span>
                       ) : "—"}
-                      {c.action ? <div className="text-[#8a6a1f]">{c.action}</div> : null}
+                      {c.action ? <div className="text-gold">{c.action}</div> : null}
                     </td>
                   </tr>
                   {/* v214 论据上屏（v215 Fragment 包裹修语法）：support/against 文本随 v212 API 字段展开 */}
                   {((c.support?.length || 0) + (c.against?.length || 0)) > 0 && (
-                    <tr className="border-t border-dashed border-[#eee5d5]">
+                    <tr className="border-t border-dashed border-wash">
                       <td colSpan={5} className="py-1.5 pl-6 text-[12px] leading-5">
                         {c.support?.length ? (
-                          <div className="text-[#2e7d4f]">
+                          <div className="text-pine">
                             <span className="font-medium">支持论据：</span>
                             {c.support.map((s: string, j: number) => <div key={j}>· {s}</div>)}
                           </div>
                         ) : null}
                         {c.against?.length ? (
-                          <div className="mt-0.5 text-[#b3543f]">
+                          <div className="mt-0.5 text-verm">
                             <span className="font-medium">反对/未知：</span>
                             {c.against.map((s: string, j: number) => <div key={j}>· {s}</div>)}
                           </div>
@@ -765,21 +773,21 @@ export default function LiveWorkbenchPage() {
 
       {/* ===== 问 Trader（查账，v84 USER_QUERY）===== */}
       {tab === "overview" && (
-        <div className="mt-4 rounded-xl border border-[#e8dcc8] bg-[#fffdf5] p-4">
+        <div className="mt-4 rounded-xl border border-line bg-card p-4">
           <strong className="text-base">问 Trader（查账）</strong>
           <div className="mt-2 flex gap-2">
             <input value={askQ} onChange={(e) => setAskQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") askTrader(); }}
               placeholder="例：为什么选 600176 进候选？/ 巨石今天的回购公告怎么看？"
-              className="flex-1 rounded border border-[#e8dcc8] bg-transparent px-2 py-1.5 text-sm" />
+              className="flex-1 rounded border border-line bg-transparent px-2 py-1.5 text-sm" />
             <button onClick={askTrader} disabled={askBusy || !askQ.trim()}
-              className="rounded bg-[#6b5d43] px-3 py-1.5 text-sm text-white disabled:opacity-40">
+              className="rounded bg-ink-soft px-3 py-1.5 text-sm text-white disabled:opacity-40">
               {askBusy ? "查账中…" : "提问"}
             </button>
           </div>
-          {askAns && <div className="mt-3 text-sm leading-6 whitespace-pre-wrap border-t border-[#eee5d5] pt-2">{askAns}</div>}
+          {askAns && <div className="mt-3 text-sm leading-6 whitespace-pre-wrap border-t border-wash pt-2">{askAns}</div>}
           {askEv.length > 0 && (
-            <div className="mt-2 text-[12px] text-[#a2937c] space-y-0.5">
+            <div className="mt-2 text-[12px] text-ink-faint space-y-0.5">
               <div>引用证据：</div>
               {askEv.slice(0, 5).map((e, i) => <div key={i}>E{i + 1}. {e}</div>)}
             </div>
@@ -792,18 +800,18 @@ export default function LiveWorkbenchPage() {
 
       {showReset && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" onClick={() => setShowReset(false)}>
-          <div className="rounded-xl bg-[#fffdf5] p-5 w-[420px] shadow-xl text-sm" onClick={(e) => e.stopPropagation()}>
+          <div className="rounded-xl bg-card p-5 w-[420px] shadow-xl text-sm" onClick={(e) => e.stopPropagation()}>
             <strong className="text-base">级联重置模拟仓</strong>
-            <p className="text-[12px] text-[#a2937c] mt-2 leading-relaxed">
+            <p className="text-[12px] text-ink-faint mt-2 leading-relaxed">
               旧账户封存（历史可查），活跃决策链全部收口，记忆/复盘/经验/便签保留。
             </p>
             <input value={resetReason} onChange={(e) => setResetReason(e.target.value)} placeholder="重置原因（必填，进审计）"
-              className="w-full rounded border border-[#e8dcc8] bg-transparent px-2 py-1.5 text-[12px] mt-3" />
+              className="w-full rounded border border-line bg-transparent px-2 py-1.5 text-[12px] mt-3" />
             <input value={resetCash} onChange={(e) => setResetCash(e.target.value)} placeholder="新本金（留空沿用；建议 5000 贴近实盘）"
-              className="w-full rounded border border-[#e8dcc8] bg-transparent px-2 py-1.5 text-[12px] mt-2" />
+              className="w-full rounded border border-line bg-transparent px-2 py-1.5 text-[12px] mt-2" />
             <div className="flex gap-2 mt-4 justify-end">
-              <button onClick={() => setShowReset(false)} className="rounded border border-[#e8dcc8] px-3 py-1.5 text-[12px]">取消</button>
-              <button onClick={doReset} className="rounded bg-[#b0452e] text-white px-4 py-1.5 text-[12px]">确认重置</button>
+              <button onClick={() => setShowReset(false)} className="rounded border border-line px-3 py-1.5 text-[12px]">取消</button>
+              <button onClick={doReset} className="rounded bg-verm text-white px-4 py-1.5 text-[12px]">确认重置</button>
             </div>
           </div>
         </div>
@@ -858,30 +866,30 @@ function ChatPanel() {
   };
 
   return (
-    <div className="rounded-xl bg-[#faf6ef] p-4 dark:bg-[#2a251e]">
+    <div className="rounded-xl bg-card p-4 dark:bg-ink">
       <div className="flex items-baseline justify-between">
         <strong className="text-[13px]">盘中 / 盘后交流</strong>
-        <span className="text-xs text-[#a2937c]">
+        <span className="text-xs text-ink-faint">
           回答基于当时可见上下文（持仓/决策/简报），不预测、不出买卖指令
         </span>
       </div>
       <div ref={boxRef} className="mt-2 h-52 overflow-y-auto space-y-2 pr-1">
         {msgs.length === 0 && (
-          <div className="text-[12px] text-[#a2937c] py-6 text-center">
+          <div className="text-[12px] text-ink-faint py-6 text-center">
             向系统提问或讨论当前盘面——例如"巨石今天的回购公告你怎么看？"
           </div>
         )}
         {msgs.map((m: any) => (
           <div key={m.msg_id} className="space-y-1">
             <div className="flex justify-end">
-              <div className="rounded-lg bg-[#3d2f1f] text-[#faf6ef] px-3 py-1.5 text-[12px] max-w-[70%]">
+              <div className="rounded-lg bg-ink text-card px-3 py-1.5 text-[12px] max-w-[70%]">
                 {m.user_message}
               </div>
             </div>
             <div className="flex justify-start">
               <div className={`rounded-lg px-3 py-1.5 text-[12px] max-w-[80%] leading-relaxed ${
-                m.status === "error" ? "bg-[#fde8e8] text-[#b0452e]" : "bg-[#fffdf5] border border-[#e8dcc8]"}`}>
-                {m.response ?? <span className="text-[#a2937c]">思考中…</span>}
+                m.status === "error" ? "bg-verm-wash text-verm" : "bg-card border border-line"}`}>
+                {m.response ?? <span className="text-ink-faint">思考中…</span>}
               </div>
             </div>
           </div>
@@ -891,9 +899,9 @@ function ChatPanel() {
         <input value={input} onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && send()}
           placeholder="问点什么…（Enter 发送）"
-          className="flex-1 rounded-lg border border-[#e8dcc8] bg-transparent px-3 py-2 text-[13px]" />
+          className="flex-1 rounded-lg border border-line bg-transparent px-3 py-2 text-[13px]" />
         <button onClick={send} disabled={sending}
-          className="rounded-lg bg-[#3d2f1f] text-[#faf6ef] px-4 py-2 text-[13px] disabled:opacity-50">
+          className="rounded-lg bg-ink text-card px-4 py-2 text-[13px] disabled:opacity-50">
           {sending ? "…" : "发送"}
         </button>
       </div>

@@ -2399,3 +2399,17 @@ v199-v231 共 30+ 批次：基线修复（11 collection error/快照漂移/文�
 持仓日研、成交更正、核验守卫、universe_seed 根修、RAPID_CONTEXT、深研可证伪化
 +论据上屏、简报双群分级、快讯跨源去重、前后端独立壳、仓库+运行时双脱钩、
 阿里 commit 规范落地。测试基线 502 全绿。
+
+## 232. v232：数字账房前端重构（frontend-design skill 落地，2026-12-11）
+
+- **美学方向**：新中式「数字账房」——宣纸底(#f4efe3)/墨色字(#2a251e)/朱砂印
+  (#b0452e)/松绿(#2f6b4f)/藤黄(#8a6a1f)；展示层全宋体 900，统计数字全 JetBrains
+  Mono tabular-nums（账房算盘感）；签名元素=头部朱砂"账"印（skew 影）
+- **skill 合规点**：Noto CJK 走 Google Fonts unicode-range 分片（index.html
+  preconnect+display=swap）；色彩全量语义 token（171+处硬编码 hex 清零，残留
+  3 处特殊前缀已补）；prefers-reduced-motion 全局动熔断言；h1-h3 宋体走全局
+  CSS 一条规则钉死；零占位、全控件沿用既有逻辑
+- **改造面**：tailwind.config 语义色板/三字体族、index.css 变量+滚轮+选中色、
+  头部账印+字距副标、tabCls 账签（墨色下划线语义替圆角药丸）、总览大数字
+  等宽化（`big` 常量一处生效全卡）、指纹 v232-ledger
+- 验证分工：沙箱无 node，**npm run build + 目视验收为法定**；样式走样截图即修

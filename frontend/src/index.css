@@ -2,8 +2,53 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── 数字账房 · 设计变量 ───────────────────────────── */
+:root {
+  --paper: #f4efe3;
+  --card: #fffdf7;
+  --ink: #2a251e;
+  --line: #e3d9c2;
+  --gold: #8a6a1f;
+  --pine: #2f6b4f;
+  --verm: #b0452e;
+}
+
 body {
   margin: 0;
-  font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  background: #f7f3ea;
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-weight: 400;
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 展示层全部走宋体 900——账房压场感 */
+h1, h2, h3, .display-serif {
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+/* 统计数字一律等宽——账房算盘 */
+.stat-num, td.num, .num {
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection { background: rgba(176, 69, 46, 0.18); }
+
+/* 细墨线滚动条 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--paper); }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: #d8cdb8; }
+
+/* 动效安全（skill 硬性要求） */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
