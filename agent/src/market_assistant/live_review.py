@@ -223,7 +223,7 @@ class LiveReview:
         """v80：每日复盘包——15:05 槽（收盘数据全落库后）生成一次/日。"""
         slot = self._cst(now_iso)
         day = slot[:10]
-        if slot[11:16] != "15:05" or getattr(self, "_last_pkg_day", None) == day:
+        if slot[11:16] < "15:05" or getattr(self, "_last_pkg_day", None) == day:  # v193：同上窗口化
             return None
         self._last_pkg_day = day
         from . import reviews_daily
@@ -377,10 +377,10 @@ class LiveReview:
         """盘前架构（v122）：8:30 槽建 digest（幂等）；9:00 槽深研（仅 preopen 模式）。"""
         slot = self._cst(now_iso)
         hm = slot[11:16]
-        if hm == "08:30":
+        if "08:30" <= hm < "09:00":  # v193：窗口化（build_digest 当日幂等）
             from . import premarket as _pm
             return _pm.build_digest(self.conn, self.analyzer)
-        if hm == "09:00" and _deep_slot() == "preopen":
+        if "09:00" <= hm < "09:30" and _deep_slot() == "preopen":  # v193：窗口化（deep 幂等跳过）
             from . import nightly_screen as _ns
             return _ns.deep_research(self.conn, self._deep_analyzer())
         return None
@@ -390,7 +390,7 @@ class LiveReview:
         候选生效于下一次 forward 重启（--include-candidates 启动时并入行情池）。"""
         slot = self._cst(now_iso)
         day = slot[:10]
-        if slot[11:16] != "15:10" or getattr(self, "_last_screen_day", None) == day:
+        if slot[11:16] < "15:10" or getattr(self, "_last_screen_day", None) == day:  # v193：>= 窗口+日一次（精确分钟 vs 夜间30分钟间隔相位抖动，12-10 缺候选实案）
             return None
         self._last_screen_day = day
         from . import nightly_screen

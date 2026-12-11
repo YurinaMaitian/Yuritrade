@@ -15,19 +15,16 @@ type Data = { bars?: Bar[]; daily?: Bar[]; marks?: Mark[] };
 
 // "2026-12-10T09:31" / "2026-12-10" → 本地时区 UNIX 秒（用户 CST，与 bar 时间一致）
 function toTime(s?: string): UTCTimestamp | null {
+  // v191 终案（纯算术）：库显示值=UTC(输入 unix)。要显示北京墙钟，就喂 Date.UTC(墙钟分量)。
+  // 数据无论裸串还是 +08:00 后缀，存的都是北京墙钟（backfill 显式拼 +08:00 / collect 裸北京串），
+  // 一律无视后缀按分量编码——与库版本/数据形态/后缀有无无关，数学必然正确（v187-190 四轮教训）
   if (!s) return null;
-  // v188：感知时区后缀——"+00:00"/"Z" 结尾按 UTC 解析（Date.parse 处理偏移），裸串本地构造
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(s);
   if (!m) return null;
-  const rest = s.slice(m[0].length);
-  if (/([+-]\d{2}:?\d{2}|Z)$/.test(rest) || rest.includes("+00:00")) {
-    const p = Date.parse(s.includes("T") ? s : s.replace(" ", "T"));
-    if (!Number.isNaN(p)) return Math.floor(p / 1000) as UTCTimestamp;
-  }
   const d = m[4]
-    ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
-    : new Date(+m[1], +m[2] - 1, +m[3]);
-  return Math.floor(d.getTime() / 1000) as UTCTimestamp;
+    ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
+    : Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  return Math.floor(d / 1000) as UTCTimestamp;
 }
 const n = (v: any) => Number(v ?? 0) || 0;
 const barTime = (b: Bar) => toTime(b.bar_end_ts || (b as any).t);
@@ -64,7 +61,6 @@ export default function SymbolChart({ data }: { data: Data }) {
     const chart: IChartApi = createChart(el, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: TXT, fontSize: 10 },
-      localization: { locale: "zh-CN", timeZone: "Asia/Shanghai" },  // v187：库默认 UTC 渲染，北京时间对齐
       grid: { vertLines: { color: GRID }, horzLines: { color: GRID } },
       crosshair: { mode: 0, vertLine: { labelBackgroundColor: "#3d2f1f" }, horzLine: { labelBackgroundColor: "#3d2f1f" } },
       rightPriceScale: { borderColor: "#e8dcc8" },
@@ -124,7 +120,10 @@ export default function SymbolChart({ data }: { data: Data }) {
     if (mode === "area") {
       // 当日均价线：累计成交额/累计成交量（分时图惯例）
       let ca = 0, cv = 0;
-      const avg = candles.map((b) => { ca += b.amt; cv += b.v; return { time: b.time as UTCTimestamp, value: cv > 0 ? ca / cv : b.c }; });
+      // v192：amount 缺失（backfill 不写成交额）时 ca=0 → ca/cv=0 会把价格轴钉到 0-1.2，
+      // 真实波动被压平（用户"为什么拉平"实案）。守卫：无成交额数据的点直接跳过不画。
+      const avg: { time: UTCTimestamp; value: number }[] = [];
+      candles.forEach((b) => { ca += b.amt; cv += b.v; if (ca > 0 && cv > 0) avg.push({ time: b.time as UTCTimestamp, value: ca / cv }); });
       const avgLine = chart.addSeries(LineSeries, { color: "#8a7a63", lineStyle: 2, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
       avgLine.setData(avg);
     }
