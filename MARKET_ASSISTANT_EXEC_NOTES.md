@@ -2340,3 +2340,33 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
 - `__dirname` 在未来 configLoader:'native' 下不受支持——改 fileURLToPath(new
   URL(...import.meta.url))，全版本通吃；npm run build 已验证通过（27 模块）
 - 备忘：开发模式是 `npm run dev`（5173 代理 8899），非 npx run dev
+
+## 230. v230：服务器迁移批——脱离 Vibe 运行时（2026-12-11，独立化第三步）
+
+- 双壳本机验收通过（502 绿 + build 27 模块 + dev 联调），用户已提交主干
+- 交付物：scripts/strip-vibe.ps1（本地物理删 Vibe 文件，git rm 走索引、历史
+  可回退；干跑/执行两模式）+ docs/MIGRATION_v230.md（服务器新房五步手册：
+  克隆→精瘦 venv→.env 迁移→dist scp→五服务 systemd 换房→验收/回退/冷冻）
+- 数据零迁移（库与密钥均在仓库外）；caddy 不变（仍指 8899）
+- 回退保障：五服务 edit --full 改回旧路径 30 秒复原；旧目录冷冻两周再删
+- 附录含 filter-repo 物理清史（可选，SHA 改写需新房稳定后）
+
+## 230.1 v230.1：strip-vibe v2——Remove-Item 物理删除（2026-12-11）
+
+- v1 逐条 git rm --quiet 在 Windows 长路径/特殊字符上静默失败，文件树删成
+  半吊子 → pytest 634 连错；回退 git reset --hard 无损
+- v2：Remove-Item -LiteralPath 物理删除（不经 pathspec）+ 失败计数上报 +
+  __pycache__ 清理 + 干跑限额预览；删除由提交时 git add -A 入账
+- 教训入库：批量文件操作必须"成功/失败双计数并断言零失败"，--quiet 类吞错
+  误开关一律禁用
+
+## 230.2 v230.2：strip-vibe v3——根治中文路径（git ls-files -z + UTF-8）
+
+- v2 失败实录：git ls-files 默认 core.quotepath 把中文文件名转义成
+  "\350\241\214..." 加引号输出 → 假路径删除全灭（Illegal characters in
+  path）——v1 半吊子的真根因也是它（ASCII 删净、中文名漏网，Vibe 测试模块
+  引用被删源文件连环报错）
+- v3：`git ls-files -z`（NUL 分隔、永不转义）+ [Console]::OutputEncoding=UTF8
+  + NUL 切分——中文/空格/特殊字符免疫；v2 的失败上报机制原样保留
+- 教训入库：任何脚本消费 git 输出，凡涉及中文路径一律 -z + UTF8 双保险，
+  不信默认编码行为

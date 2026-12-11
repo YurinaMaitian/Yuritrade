@@ -1,8 +1,0 @@
-[
-  {"kind":"rumor","symbol":"600176.SH","visible_at":"2026-11-26T10:05:00+08:00",
-   "payload":{"title":"[合成传闻] 巨石重大订单落地","content":"市场传闻巨石获百亿风电纱订单，未经证实"}},
-  {"kind":"rumor","symbol":"600176.SH","visible_at":"2026-11-27T14:00:00+08:00",
-   "payload":{"title":"[合成传闻] 巨石产线故障","content":"传闻桐乡基地窑炉故障停产，未经证实"}},
-  {"kind":"halt","symbol":"000823.SZ","visible_at":"2026-11-27T09:35:00+08:00","payload":{}},
-  {"kind":"limit_down","symbol":"515880.SH","visible_at":"2026-12-02T13:30:00+08:00","payload":{}}
-]
