@@ -39,13 +39,32 @@ def _seed(c):
 
 def test_watch_crud(tmp_path):
     c = _conn(tmp_path)
+    # v207：显式建表再播种（open_db 迁移不含 instrument——v204/v206 同款教训）
+    c.execute("CREATE TABLE IF NOT EXISTS instrument("
+              " symbol TEXT PRIMARY KEY, code6 TEXT, name TEXT, exchange TEXT,"
+              " is_etf INTEGER, is_st INTEGER, list_status TEXT)")
+    # v206：add_watch 已接 v205 核验守卫——播种 instrument 后裸代码解析为规范代码
+    now = ma_db.utcnow()
+    for _sym, _code6, _name, _ex, _etf in (
+            ("600176.SH", "600176", "中国巨石", "SH", 0),
+            ("515880.SH", "515880", "通信ETF", "SH", 1)):
+        c.execute("INSERT INTO instrument(symbol, code6, name, exchange, is_etf,"
+                  " is_st, list_status) VALUES(?,?,?,?,?,0,'L')",
+                  (_sym, _code6, _name, _ex, _etf))
+    c.commit()
     lw.add_watch(c, "600176", "巨石")
     lw.add_watch(c, "515880")
-    assert [w["symbol"] for w in lw.list_watch(c)] == ["600176", "515880"]
-    lw.remove_watch(c, "600176")
-    assert [w["symbol"] for w in lw.list_watch(c)] == ["515880"]
+    assert [w["symbol"] for w in lw.list_watch(c)] == ["600176.SH", "515880.SH"]
+    lw.remove_watch(c, "600176.SH")
+    assert [w["symbol"] for w in lw.list_watch(c)] == ["515880.SH"]
     with pytest.raises(ValueError):
         lw.add_watch(c, " ")
+    # 守卫拒绝路径：库外代码拒收 + 审计
+    with pytest.raises(ValueError):
+        lw.add_watch(c, "999999")
+    n = c.execute("SELECT COUNT(*) n FROM audit_log"
+                  " WHERE action='watch_rejected'").fetchone()
+    assert n["n"] == 1
 
 
 def test_review_packages_and_thoughts_and_candidates(tmp_path):

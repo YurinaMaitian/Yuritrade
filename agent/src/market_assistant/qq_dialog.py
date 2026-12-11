@@ -37,14 +37,17 @@ ROUTER_SCHEMA = {
 
 
 def _norm_symbol(code_or_name: str, conn: sqlite3.Connection) -> str:
-    s = (code_or_name or "").strip()
-    if re.fullmatch(r"[0-9]{6}", s):
-        row = conn.execute("SELECT symbol FROM instrument WHERE code6=?", (s,)).fetchone()
-        return row["symbol"] if row else s + (".SH" if s[0] == "6" else ".SZ")
-    row = conn.execute("SELECT symbol, code6 FROM instrument WHERE name LIKE ? LIMIT 1",
-                       (f"%{s[:8]}%",)).fetchone()
-    if row:
-        return row["symbol"]
+    """v205 核验守卫版：解析失败返回 ""（调用方已有 reject+审计通路）。
+    旧版对库外 6 位数字瞎猜 .SH/.SZ、对名称 LIMIT 1 静默挑——588200/588170/
+    159583 三次张冠李戴实案，禁止猜测（spec §11.2）。"""
+    from .symbol_guard import resolve_symbol_strict
+    sym, err, cands = resolve_symbol_strict(conn, code_or_name)
+    if sym:
+        return sym
+    audit(conn, "qq_symbol_rejected", actor="qq_dialog",
+          detail={"input": (code_or_name or "")[:40], "reason": err,
+                  "candidates": [list(c) for c in cands[:5]]})
+    conn.commit()
     return ""
 
 

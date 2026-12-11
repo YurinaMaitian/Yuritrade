@@ -284,12 +284,23 @@ def list_watch(conn: sqlite3.Connection) -> list:
 
 
 def add_watch(conn: sqlite3.Connection, symbol: str, note: str = "") -> None:
+    """v205：入库前严格核验（名称→唯一解析为规范代码；失败拒绝+审计）。"""
     sym = symbol.strip().upper()
     if not sym:
         raise ValueError("symbol 必填")
+    from .symbol_guard import resolve_symbol_strict
+    resolved, err, cands = resolve_symbol_strict(conn, sym)
+    if not resolved:
+        from .db import audit
+        audit(conn, "watch_rejected", actor="live_workbench",
+              detail={"input": sym[:40], "reason": err,
+                      "candidates": [list(c) for c in cands[:5]]})
+        conn.commit()
+        raise ValueError(f"标的无法核验：{err}")
     conn.execute("INSERT OR REPLACE INTO user_watch(symbol, note, created_at)"
-                 " VALUES (?,?,?)", (sym, note, _now()))
+                 " VALUES (?,?,?)", (resolved, note, _now()))
     conn.commit()
+
 
 
 def remove_watch(conn: sqlite3.Connection, symbol: str) -> None:
@@ -483,7 +494,8 @@ def symbol_chart(conn: sqlite3.Connection, symbol: str,
         " ORDER BY traded_date", (sym,)).fetchall()
     marks = [dict(m, source="paper") for m in paper_marks]
     marks += [dict(m, source="real") for m in real_marks]
-    # v183b 回退语义（v201 补回）：无分钟线时 bars 回退为日线——v41 测试契约与无分钟数据标的的降级显示
+    # v183b 回退语义（v201 补回，v206 链式恢复）：无分钟线时 bars 回退为日线——
+    # v41 测试契约与无分钟数据标的的降级显示
     out_bars = [dict(r) for r in reversed(minute_rows)] or [dict(r) for r in reversed(daily_rows)]
     return {
         "symbol": sym,
