@@ -385,6 +385,24 @@ class LiveReview:
             return _ns.deep_research(self.conn, self._deep_analyzer())
         return None
 
+    def maybe_position_review(self, now_iso: str):
+        """v202 持仓日研：8:30 窗口 + 日守卫（v193 规则）；high → POSITION_RISK 唤醒。"""
+        hm = self._cst(now_iso)[11:16]
+        if not ("08:30" <= hm < "09:00"):
+            return None
+        day = self._cst(now_iso)[:10]
+        if getattr(self, "_last_pos_review_day", None) == day:
+            return None
+        self._last_pos_review_day = day
+        from . import position_review as _pr
+        try:
+            return _pr.run_daily(self.conn, self._deep_analyzer(), day)
+        except Exception as exc:
+            audit(self.conn, "position_review_slot_failed", actor="live_review",
+                  detail={"error": str(exc)[:200]})
+            self.conn.commit()
+            return None
+
     def maybe_screen(self, now_iso: str):
         """v85：夜间筛选器——15:10 槽（EOD 批处理完成后）跑全市场初筛，写候选表。
         候选生效于下一次 forward 重启（--include-candidates 启动时并入行情池）。"""
