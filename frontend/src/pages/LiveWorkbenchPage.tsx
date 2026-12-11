@@ -341,7 +341,7 @@ export default function LiveWorkbenchPage() {
           </section>}
           {intelTab === "discovery" && <section>
             <h3 className="text-base font-semibold mb-2">发现流</h3>
-            {(data.discovery || []).slice(0, 60).map((d: any) => (
+            {(data.discovery || []).map((d: any) => (
               <div key={d.discovery_id} className="text-sm leading-6 py-1 border-b border-[#f5efe3]">
                 <span className="text-[#a2937c]">{d.local_ts}</span>{" "}
                 <span className={d.adapter_id === "l2_flash" ? "text-[#4a6d8c]" : "text-[#b06a2f]"}>{d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}</span>{" "}

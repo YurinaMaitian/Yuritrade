@@ -422,7 +422,7 @@ def _cst(x: str) -> str:
     except ValueError:
         return x
 
-def discovery_list(conn: sqlite3.Connection, limit: int = 30) -> list:
+def discovery_list(conn: sqlite3.Connection, limit: int = 120) -> list:  # v195：发现流 30→120 组（用户"看不完"实案，前端滚动容器配套）
     """发现层线索：L2 快媒体 + 热榜（不含官方文档，那是另一面板）。
     v74：原始先归档后，被标 blocked 的条目在查询侧排除（过滤管展示）。"""
     from . import triage as _triage
