@@ -377,11 +377,36 @@ def advisor_candidates(conn: sqlite3.Connection, limit: int = 20) -> list:
                 trig = "；".join(_vals) if _vals else json.dumps(_tr, ensure_ascii=False)
             else:
                 trig = _tr
+            # v212 论据上屏（数据侧）：support/against 文本随 API 下发（§165 ③
+            # 展示欠账——此前只有计数）；键表与 nightly._norm_item 对齐压成字符串
+            def _norm_list(xs):
+                out_s = []
+                for x in (xs or [])[:5]:
+                    if isinstance(x, dict):
+                        vals = [str(x[k]) for k in ("condition", "trigger", "text",
+                                                    "meaning", "reason", "title",
+                                                    "watch", "point")
+                                if x.get(k)]
+                        out_s.append("；".join(vals) if vals else
+                                     json.dumps(x, ensure_ascii=False))
+                    else:
+                        out_s.append(str(x))
+                return out_s
+            sector = None
+            try:
+                _srow = conn.execute("SELECT sector FROM instrument WHERE symbol=?",
+                                     (r["symbol"],)).fetchone()
+                sector = _srow[0] if _srow else None
+            except sqlite3.Error:
+                sector = None
             out.append({"night": day, "symbol": r["symbol"], "name": reasons.get("name") or "",
                         "rank": r["rank"], "grade": None, "tier": f"候选#{r['rank']}",
                         "action": trig,
                         "support_n": len(deep.get("support") or []),
-                        "against_n": len(deep.get("against") or [])})
+                        "against_n": len(deep.get("against") or []),
+                        "support": _norm_list(deep.get("support")),
+                        "against": _norm_list(deep.get("against")),
+                        "sector": sector})
         if out:
             return out
     rows = conn.execute(

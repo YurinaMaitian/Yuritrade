@@ -273,7 +273,12 @@ def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
                 "任务：结合上述材料与公开知识输出 JSON：support(≤3)/against(≤3)/"
                 "unknowns/tomorrow_triggers(≤3)/invalidations(≤2)。要求："
                 "论据必须具体（含主体/数字/事件名），禁止‘业绩稳健/值得关注’式"
-                "空泛套话；材料不足或无法核实的进 unknowns；禁止编造实时行情数据。")
+                "空泛套话；材料不足或无法核实的进 unknowns；禁止编造实时行情数据。"
+                "可证伪纪律（FAL-002）：条件句中的条件必须是可机器检查的具体"
+                "条件（明确价位/日期/事件名），禁止‘如果回暖/如果走强’式双向"
+                "不可证伪表述；所有价位判断必须标注来源（技术摘要/资讯/模型推测）；"
+                "tomorrow_triggers 每条必须含明确触发价或可核对事件，禁止‘关注"
+                "量能配合’式无主语表述。")
             result = analyzer.analyze("candidate_deep", prompt, DEEP_SCHEMA)
         except Exception as exc:
             audit(conn, "candidate_deep_failed", actor="nightly_screen",
@@ -299,7 +304,50 @@ def deep_research(conn: sqlite3.Connection, analyzer, day: str = None,
     summary = {"day": day, "deep_done": done, "failed": failed,
                "skipped": skipped, "intel": intel_hits}
     audit(conn, "candidate_deep_research", actor="nightly_screen", detail=summary)
+    # v212：板块集中度体检（D7 纪律；单因子暴露的确定性告警账）
+    sector_concentration(conn, day)
     return summary
+
+
+def sector_concentration(conn: sqlite3.Connection, day: str = None,
+                         threshold: float = None) -> dict:
+    """候选池板块集中度：top 板块占比 >= 阈值 → 审计 sector_concentration_warning。
+
+    §165 评审采纳项（AI capex 链 14 只中 11 只的单因子暴露实案）。
+    阈值 env MA_SECTOR_WARN_THRESHOLD（默认 0.4）。纯读取，不改业务数据。
+    """
+    import os as _os
+    if threshold is None:
+        try:
+            threshold = float(_os.environ.get("MA_SECTOR_WARN_THRESHOLD", "0.4"))
+        except ValueError:
+            threshold = 0.4
+    if day is None:
+        day = latest_day(conn)
+    if not day:
+        return {"warning": False}
+    try:
+        rows = conn.execute(
+            "SELECT COALESCE(i.sector, '(未分类)') sector, COUNT(*) n"
+            " FROM candidate_list c LEFT JOIN instrument i"
+            " ON i.symbol = c.symbol"
+            " WHERE c.list_date=? AND c.source IN"
+            " ('nightly_screen','intel_signal','issue_watch')"
+            " GROUP BY COALESCE(i.sector, '(未分类)')"
+            " ORDER BY n DESC", (day,)).fetchall()
+    except sqlite3.Error:
+        return {"warning": False}   # 老库无 sector 列：安静降级
+    total = sum(int(r[1]) for r in rows) or 1
+    top_sector, top_n = (rows[0][0], int(rows[0][1])) if rows else ("", 0)
+    share = top_n / total
+    result = {"day": day, "total": total, "top_sector": top_sector,
+              "top_n": top_n, "share": round(share, 3), "threshold": threshold,
+              "warning": bool(rows) and share >= threshold}
+    if result["warning"]:
+        audit(conn, "sector_concentration_warning", actor="nightly_screen",
+              detail=result)
+        conn.commit()
+    return result
 
 
 
