@@ -123,6 +123,16 @@ def pending_items(conn: sqlite3.Connection, limit: int) -> list:
         " ORDER BY d.retrieved_at DESC LIMIT ?", (limit,)).fetchall()
 
 
+
+
+def _title_sim(a: str, b: str) -> float:
+    """v197：跨源同事件检测——字符 bigram Jaccard。同源转载标题通常 0.6+，
+    不同事件一般 <0.2；阈值 0.45 为研究配置（据 suppressed 审计迭代）。"""
+    A = {a[i:i + 2] for i in range(max(0, len(a) - 1))} or {a}
+    B = {b[i:i + 2] for i in range(max(0, len(b) - 1))} or {b}
+    u = len(A | B)
+    return len(A & B) / u if u else 0.0
+
 def _prompt(item) -> str:
     tri = {}
     try:
@@ -157,6 +167,22 @@ def interpret(conn: sqlite3.Connection, analyzer, item, now_iso: str) -> Optiona
         tri = json.loads(item["triage"] or "{}")
     except ValueError:
         tri = {}
+    # v197：跨源同事件去重——近 24h 已有卡的源标题与新条目做 bigram Jaccard，
+    # >=0.45 判同事件的不同源转述，跳过+审计（Anthropic 双卡实案：v139 精确标题
+    # 匹配抓不到"标题不同但同事件"）
+    _recent = conn.execute(
+        "SELECT d.title FROM event_card e"
+        " JOIN discovery_item d ON d.discovery_id = e.discovery_id"
+        " WHERE e.created_at >= datetime('now','-1 day')").fetchall()
+    # 阈值 0.45 为研究配置（源转载对 0.77 / LLM 标题对 0.38 / 无关 0.00 的校准留档）
+    _dup = next((t for (t,) in _recent
+                 if _title_sim(t or "", item["title"] or "") >= 0.45), None)
+    if _dup is not None:
+        audit(conn, "event_card_duplicate_suppressed", actor="event_cards",
+              detail={"discovery_id": item["discovery_id"],
+                      "title": (item["title"] or "")[:80],
+                      "matched_title": (_dup or "")[:80]})
+        return None
     wake = wake_decision(tri.get("actionability"))
     cid = str(uuid.uuid4())
     conn.execute(
