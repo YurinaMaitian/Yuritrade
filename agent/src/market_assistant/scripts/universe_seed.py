@@ -238,8 +238,11 @@ def _fetch_daily(fetcher, code6: str, days: int):
 
 def backfill(conn: sqlite3.Connection, days: int = 120, limit: int = 0,
              symbols: str = "", max_runtime: float = 0,
-             fetcher=None, interval: float = None) -> dict:
+             fetcher=None, interval: float = None,
+             force: bool = False) -> dict:
     """幂等日线回填。返回汇总；断点续跑靠 seed_progress。"""
+    conn.execute(CREATE_PROGRESS)
+    conn.commit()
     if fetcher is None and __import__("os").environ.get("SEED_DAILY_SOURCE", "sina") == "em":
         import akshare as ak
         fetcher = (lambda c, s, e: ak.stock_zh_a_hist(
@@ -270,12 +273,17 @@ def backfill(conn: sqlite3.Connection, days: int = 120, limit: int = 0,
             latest = conn.execute(
                 "SELECT MAX(substr(bar_end_ts,1,10)) FROM minute_bar"
                 " WHERE symbol=? AND source=?", (r["symbol"], SRC)).fetchone()[0]
+            cnt = conn.execute(
+                "SELECT COUNT(*) FROM minute_bar"
+                " WHERE symbol=? AND source=?", (r["symbol"], SRC)).fetchone()[0]
             yday = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
             fresh = bool(latest) and str(latest) >= yday
-            have = 2 if fresh else 0   # 复用 have 变量：fresh → 2 >= days 跳过
-        except sqlite3.OperationalError:   # 空库/未迁移 → 视为 0 天
-            have = 0
-        if have < days:
+            # v208 根修：跳过需"新鲜且天数达标"双条件——v182 单 freshness 使新入库
+            # /手工加入的标的（588200/588170 实案）只有几天历史也永久跳过
+            skip = (not force) and fresh and int(cnt or 0) >= days
+        except sqlite3.OperationalError:   # 空库/未迁移 → 视为待补
+            skip = False
+        if not skip:
             todo.append((r["symbol"], r["code6"]))
     print(f"[backfill] 目标 {len(rows)} 只，待补 {len(todo)} 只（已有≥{days} 天的跳过）")
 
@@ -364,6 +372,8 @@ def main() -> None:
             kw["symbols"] = args[i + 1]; i += 2
         elif args[i] == "--max-runtime":
             kw["max_runtime"] = float(args[i + 1]); i += 2
+        elif args[i] == "--force":
+            kw["force"] = True; i += 1
         else:
             i += 1
     backfill(conn, **kw)
