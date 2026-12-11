@@ -483,9 +483,11 @@ def symbol_chart(conn: sqlite3.Connection, symbol: str,
         " ORDER BY traded_date", (sym,)).fetchall()
     marks = [dict(m, source="paper") for m in paper_marks]
     marks += [dict(m, source="real") for m in real_marks]
+    # v183b 回退语义（v201 补回）：无分钟线时 bars 回退为日线——v41 测试契约与无分钟数据标的的降级显示
+    out_bars = [dict(r) for r in reversed(minute_rows)] or [dict(r) for r in reversed(daily_rows)]
     return {
         "symbol": sym,
-        "bars": [dict(r) for r in reversed(minute_rows)],
+        "bars": out_bars,
         "daily": [dict(r) for r in reversed(daily_rows)],
         "marks": [{"ts": m["ts"], "side": m["side"], "price": m["price"],
                    "quantity": m["quantity"], "source": m["source"]}
