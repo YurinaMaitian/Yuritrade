@@ -1,0 +1,24 @@
+# <type>(<scope>): <subject>           ← 标题行：必填，≤50字，中文，句尾不加标点
+#                                       type 必填，scope 可选
+# 空一行后可写 body（动机/前后对比），再空一行写 footer（关联 issue）
+#
+# type 白名单（阿里规范）：
+#   feat     新功能
+#   fix      修复 bug（多次提交修同一问题时，中间用 to，收尾用 fix）
+#   docs     仅文档变动
+#   style    格式变动（不影响运行：空格/缩进/分号）
+#   refactor 重构（非新功能非修 bug）
+#   perf     性能/体验优化
+#   test     测试相关
+#   chore    构建过程/辅助工具/依赖变动
+#   revert   回滚
+#
+# 本项目 scope 约定：
+#   assistant 业务模块总改   discovery 发现层    research  深研/候选
+#   execution 撮合/账本      risk      风控/持仓   notify    推送/QQ
+#   api       路由/接口      frontend  前端       ops       部署/运维
+#   test      纯测试批       docs      文档       deps      依赖
+#
+# 示例：
+#   feat(notify): 简报双群分级——high/critical 或持仓相关时升级必达群
+#   fix(test): v218种子按真实DDL全列对齐, 终结NOT NULL打地鼠

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# 阿里 commit 规范拦截：<type>(<scope>): <subject> | <type>: <subject>
+# 允许 merge/revert 自动消息与注释行
+if head -1 "$1" | grep -qE '^(Merge|Revert|#)'; then exit 0; fi
+if ! head -1 "$1" | grep -qE '^(feat|fix|to|docs|style|refactor|perf|test|chore|revert|merge|sync)(\([^)]+\))?: .{1,50}$'; then
+  echo "[commit-msg] 不符合规范: <type>(<scope>): <subject>（≤50字）" >&2
+  echo "  合法 type: feat/fix/to/docs/style/refactor/perf/test/chore/revert/merge/sync" >&2
+  exit 1
+fi
+exit 0
