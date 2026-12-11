@@ -88,7 +88,7 @@ const ACCOUNTS = [
 ];
 
 export default function LiveWorkbenchPage() {
-  console.log('[lw-build v232-ledger');
+  console.log('[lw-build v234.1-broadsheet');
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -165,7 +165,7 @@ export default function LiveWorkbenchPage() {
     value: Number(p.value ?? p.market_value ?? (Number(p.quantity) * Number(p.avg_cost || p.cost_price || 0))) || 0,
   }));
 
-  const card = "rounded-xl bg-card p-4 dark:bg-ink min-w-0";
+  const card = "pt-3 min-w-0 border-t-2 border-ink/70"   // v234 大报：废除卡片盒，顶墨线分区;
   const big = "text-2xl stat-num font-bold tabular-nums leading-tight";
   const label = "text-[13px] text-ink-faint mb-1";
   const listBox = "mt-2 space-y-1 max-h-44 overflow-y-auto pr-1 text-[12px]";
@@ -196,22 +196,28 @@ export default function LiveWorkbenchPage() {
   return (
     <div className="p-5 space-y-4 w-full" style={{ maxWidth: "1500px" }}>
       <div className="flex items-center gap-3 flex-wrap">
-        {/* v232 数字账房 · 朱砂印标识 */}
-        <span className="display-serif inline-flex h-9 w-9 items-center justify-center rounded-[3px] bg-verm text-[15px] text-paper shadow-[2px_2px_0_rgba(42,37,30,0.25)]" title="Yuritrade 账房">账</span>
-        <div>
-          <h1 className="text-xl tracking-tight">实时工作台</h1>
-          <div className="-mt-0.5 text-[10px] tracking-[0.3em] text-ink-faint">YURITRADE · 数字账房</div>
-        </div>
-        <span className="rounded bg-verm-wash px-1.5 py-0.5 text-xs text-verm">真实自动交易已禁用</span>
-        {msg && <span className="text-[13px] text-pine">{msg}</span>}
-        <div className="flex-1" />
-        <div className="flex gap-0.5 border-b border-line">
+        {/* v234 对开财经大报 · 报头（nav 迁入资讯带） */}
+        <header className="text-center w-full animate-rise">
+          <div className="flex items-end justify-between text-[11px] text-ink-faint">
+            <span>个人投顾内参 · 研究辅助</span>
+            <span>第{Math.floor((Date.now() - new Date(2026, 10, 1).getTime()) / 864e5) + 1} 期</span>
+          </div>
+          <h1 className="mt-1 text-4xl md:text-5xl leading-none" style={{ letterSpacing: "0.12em" }}>实时工作台</h1>
+          <div className="mt-2 text-[11px] tracking-[0.35em] text-ink-faint">YURITRADE · 数字账房</div>
+          <div className="mt-3 border-y-4 border-double border-ink py-1.5 flex items-center justify-between gap-3 text-xs flex-wrap">
+            <span className="text-ink-soft">{new Date().toLocaleDateString("zh-CN", { dateStyle: "full" })}</span>
+            <span className="rounded bg-verm-wash px-1.5 py-0.5 text-verm">真实自动交易已禁用</span>
+            {msg ? <span className="text-verm">{msg}</span> : null}
+            <div className="flex gap-0.5">
           {(["overview", "intel", "portfolio", "picks"] as Tab[]).map((t) => (
             <button key={t} onClick={() => setTab(t)} className={tabCls(t)}>
               {t === "overview" ? "总览" : t === "intel" ? "情报" : t === "audit" ? "审计" : t === "portfolio" ? "持仓与收益" : "它看好的"}
             </button>
           ))}
         </div>
+          </div>
+        </header>
+
         {!isReal && (
         <button onClick={() => setShowReset(true)}
           className="rounded border border-line px-2 py-1 text-[13px] text-verm hover:bg-verm-wash">
@@ -367,27 +373,44 @@ export default function LiveWorkbenchPage() {
       )}
       {tab === "overview" && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-            {[
-              ["今日 token", fmt((u.today?.tokens_in ?? 0) + (u.today?.tokens_out ?? 0)), `入 ${fmt(u.today?.tokens_in)} / 出 ${fmt(u.today?.tokens_out)}`],
-              ["总 token", fmt((u.total?.tokens_in ?? 0) + (u.total?.tokens_out ?? 0)), `入 ${fmt(u.total?.tokens_in)} / 出 ${fmt(u.total?.tokens_out)}`],
-              ["Trader 唤醒", fmt(u.today?.wakes), `今日 / 累计 ${fmt(u.total?.wakes)}`],
-              ["Trader 行动", fmt(u.today?.actions), `今日 / 累计 ${fmt(u.total?.actions)}`],
-              ["LLM 调用", fmt(u.today?.calls), `今日 · ¥${u.today?.cost ?? 0}`],
-              ["累计成本", `¥${u.total?.cost ?? 0}`, `${fmt(u.total?.calls)} 次调用`],
-            ].map(([t, v, s]: any) => (
-              <div key={t} className={card}>
-                <div className={label}>{t}</div>
-                <div className={big}>{v}</div>
-                <div className="text-xs text-ink-faint mt-0.5">{s}</div>
-              </div>
-            ))}
+          {/* v234 行情条：横栏六目，竖发丝线分隔 */}
+          <div className="mb-5">
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 divide-x divide-line border-b border-line pb-3">
+              {[
+                ["今日 token", fmt((u.today?.tokens_in ?? 0) + (u.today?.tokens_out ?? 0)), `入 ${fmt(u.today?.tokens_in)} / 出 ${fmt(u.today?.tokens_out)}`],
+                ["总 token", fmt((u.total?.tokens_in ?? 0) + (u.total?.tokens_out ?? 0)), `入 ${fmt(u.total?.tokens_in)} / 出 ${fmt(u.total?.tokens_out)}`],
+                ["Trader 唤醒", fmt(u.today?.wakes), `今日 / 累计 ${fmt(u.total?.wakes)}`],
+                ["Trader 行动", fmt(u.today?.actions), `今日 / 累计 ${fmt(u.total?.actions)}`],
+                ["LLM 调用", fmt(u.today?.calls), `今日 · ¥${u.today?.cost ?? 0}`],
+                ["累计成本", `¥${u.total?.cost ?? 0}`, `${fmt(u.total?.calls)} 次调用`],
+              ].map(([t, v, s]: any) => (
+                <div key={t} className="px-3 py-1 first:pl-0">
+                  <div className="text-[10px] tracking-[0.2em] text-ink-faint">{t}</div>
+                  <div className="stat-num text-xl font-bold leading-tight">{v}</div>
+                  <div className="text-[10px] text-ink-faint">{s}</div>
+                </div>
+              ))}
+            </div>
           </div>
 
-          {/* v81 默认场景三区块（规划拍板 §5）：需要注意什么 / 重要事件及证据 / Trader 在做什么 */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2">
-            <div className={card}>
-              <strong>⚠️ 现在需要注意什么</strong>
+          <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-6 items-start">
+            <div className="space-y-6 min-w-0">
+              <div className={card}>
+              <strong>重要事件及证据</strong>
+              <div className="mt-1 space-y-2.5">
+                {(data.cards || []).length === 0 && <div className="text-[12px] text-ink-faint">暂无解读卡（盘中随深读条目产出）</div>}
+                {(data.cards || []).slice(0, 8).map((c: any) => (
+                  <div key={c.card_id} className="text-[12px] min-w-0">
+                    <div className="flex items-baseline gap-2"><span className="stat-num text-[11px] text-ink-faint shrink-0">{String(c.created_at).slice(6)}</span>
+                    <span className={"font-serif text-[15px] font-bold leading-snug " + (c.wake_status !== "archive" ? "text-verm-deep" : "text-ink")}>{c.theme}</span></div>
+                    <div className="text-sm leading-relaxed text-ink-soft">{c.what}</div>
+                    {c.why ? <div className="text-[11px] text-gold">影响：{c.why}</div> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+              <div className={card}>
+              <strong>现在需要注意什么</strong>
               <div className="mt-1 space-y-1 text-[12px]">
                 <div>持仓 {fmt(paper?.positions?.length)} 只 / 候选 {fmt(data.candidates?.length)} 只 / 解读卡 {fmt(data.pipeline?.stages?.cards)} 张</div>
                 <div>今日 LLM ¥{u.today?.cost ?? 0}（{fmt(u.today?.calls)} 次，含小卡解析）</div>
@@ -395,69 +418,8 @@ export default function LiveWorkbenchPage() {
                 {data.briefings?.[0] && <div>最新：{String(data.briefings[0].created_at).slice(6)} {data.briefings[0].title}</div>}
               </div>
             </div>
-            <div className={card}>
-              <strong>📰 重要事件及证据</strong>
-              <div className="mt-1 space-y-1 max-h-44 overflow-y-auto">
-                {(data.cards || []).length === 0 && <div className="text-[12px] text-ink-faint">暂无解读卡（盘中随深读条目产出）</div>}
-                {(data.cards || []).slice(0, 8).map((c: any) => (
-                  <div key={c.card_id} className="text-[12px] min-w-0">
-                    <span className="text-ink-faint">{String(c.created_at).slice(6)}</span>{" "}
-                    <span className={c.wake_status !== "archive" ? "text-verm-deep font-medium" : "font-medium"}>{c.theme}</span>
-                    <div className="text-ink-soft">{c.what}</div>
-                    {c.why ? <div className="text-[11px] text-gold">影响：{c.why}</div> : null}
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className={card}>
-              <strong>🧠 Trader 与模拟盘在做什么</strong>
-              <div className="mt-1 space-y-1 max-h-44 overflow-y-auto text-[12px]">
-                {(data.activity?.wakes || []).filter((w: any) => w.kind !== "scheduler").slice(0, 6).map((w: any, i: number) => (
-                  <div key={i} className="min-w-0">
-                    <span className="text-ink-faint">{String(w.bar_ts || "").slice(6)}</span>{" "}
-                    <span className="font-medium">{w.symbol}</span> <span className="text-gold">{w.wake_reason}</span>
-                  </div>
-                ))}
-                {(data.activity?.wakes || []).filter((w: any) => w.kind !== "scheduler").length === 0 &&
-                  <div className="text-ink-faint">无 Trader 唤醒（调度心跳已折叠至活动流水）</div>}
-                <div className="text-ink-faint">今日漏斗 feature_ready {fmt(data.pipeline?.stages?.feature_ready)} / trigger {fmt(data.pipeline?.stages?.trigger)} / order {fmt(data.pipeline?.stages?.order)}</div>
-              </div>
-            </div>
-          </div>
-
-          {/* 第二排：六宫格（每栏等宽，发现/复盘/关注股/心里话都有正经空间） */}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            <div className={card}>
-              <strong>决策便利贴</strong>
-              {board.theses?.length === 0 && <div className="text-[12px] text-ink-faint mt-2">暂无活跃决策</div>}
-              <div className="max-h-44 overflow-y-auto mt-2 space-y-2">
-                {board.theses?.map((t: any) => (
-                  <div key={t.thesis_id} className="rounded-lg bg-card border border-line p-2.5 text-[12px]">
-                    <div className="flex justify-between"><strong>{t.symbol}</strong>
-                      <span className="text-ink-faint text-xs">{t.playbook_id}</span></div>
-                    <div className="mt-0.5">{t.thesis_statement}</div>
-                    <div className="text-verm mt-1 text-[13px]">
-                      失效 {JSON.parse(t.invalidation_json || "[]")[0]?.below ?? "—"} · 至 {String(t.valid_until || "").slice(5, 16)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="flex gap-1 pt-3">
-                <input value={note} onChange={(e) => setNote(e.target.value)}
-                  placeholder="写张便签" className="flex-1 rounded border border-line bg-transparent px-2 py-1.5 text-[12px]" />
-                <button onClick={addNote} className="rounded bg-line px-3 text-[12px] shrink-0">贴上</button>
-              </div>
-              <div className="max-h-20 overflow-y-auto mt-2 space-y-1">
-                {board.pinned_notes?.map((n: any) => (
-                  <div key={n.note_id} className="rounded-lg bg-wash px-2 py-1.5 text-[12px] flex justify-between gap-2">
-                    <span>📌 {n.content}</span>
-                    <button onClick={() => assistantApi.liveUnpin(n.note_id).then(load)} className="text-ink-faint hover:text-verm shrink-0">×</button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className={card}>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <div className={card}>
               <strong className="text-[13px]">收集文件（官方公告）</strong>
               <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
                 {data.files?.length === 0 && <div className="text-ink-faint">暂无</div>}
@@ -483,30 +445,7 @@ export default function LiveWorkbenchPage() {
               </div>
               <div className="text-xs text-ink-faint mt-2">灰色=已读；点击在新标签打开原文</div>
             </div>
-
-            <div className={card}>
-              <strong className="text-[13px]">发现（快讯·热榜·社交）</strong>
-              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
-                {data.discovery?.length === 0 && <div className="text-ink-faint">暂无线索（worker 每 ~5 分钟轮询）</div>}
-                {data.discovery?.map((d: any) => (
-                  <div key={d.discovery_id} className="min-w-0">
-                    {d.local_ts && <span className="text-ink-faint text-xs">{d.local_ts}</span>}{" "}
-                    <span className="text-ink-faint text-xs">
-                      {d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}
-                    </span>{" "}
-                    {d.canonical_url ? (
-                      <a href={d.canonical_url} target="_blank" rel="noreferrer" className="truncate hover:text-gold">
-                        {d.title}
-                      </a>
-                    ) : (
-                      <span className="truncate">{d.title}</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className={card}>
+                <div className={card}>
               <strong className="text-[13px]">复盘包 / 简报</strong>
               <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
                 {/* v68：简报渲染——此前后端已下发 data.briefings 但本面板只渲染
@@ -539,28 +478,57 @@ export default function LiveWorkbenchPage() {
                 </div>
               )}
             </div>
-
-            <div className={card}>
-              <strong className="text-[13px]">我的关注股</strong>
-              <div className="flex gap-1 mt-2">
-                <input value={watchSym} onChange={(e) => setWatchSym(e.target.value)}
-                  placeholder="如 600176 / 515880"
-                  className="flex-1 rounded border border-line bg-transparent px-2 py-1 text-[12px]" />
-                <button onClick={addWatch} className="rounded bg-line px-2 text-[12px] shrink-0">加</button>
               </div>
-              <div className="mt-2 space-y-1 max-h-40 overflow-y-auto text-[12px]">
-                {data.watch?.length === 0 && <div className="text-ink-faint">还没关注任何标的</div>}
-                {data.watch?.map((w: any) => (
-                  <div key={w.symbol} className="flex justify-between">
-                    <span>{w.symbol}</span>
-                    <button onClick={() => assistantApi.liveRemoveWatch(w.symbol).then(load)}
-                      className="text-ink-faint hover:text-verm">×</button>
+              {/* 朱批栏：批注带朱砂压边 */}
+              <div className="relative">
+                <span className="display-serif absolute -top-2.5 left-3 z-10 rotate-[-2deg] bg-verm px-1.5 py-0.5 text-[10px] tracking-widest text-paper shadow-[1px_1px_0_rgba(42,37,30,0.3)]">朱批</span>
+                <div className={card}>
+              <strong>决策便利贴</strong>
+              {board.theses?.length === 0 && <div className="text-[12px] text-ink-faint mt-2">暂无活跃决策</div>}
+              <div className="max-h-44 overflow-y-auto mt-2 space-y-2">
+                {board.theses?.map((t: any) => (
+                  <div key={t.thesis_id} className="rounded-lg bg-card border border-line p-2.5 text-[12px]">
+                    <div className="flex justify-between"><strong>{t.symbol}</strong>
+                      <span className="text-ink-faint text-xs">{t.playbook_id}</span></div>
+                    <div className="mt-0.5">{t.thesis_statement}</div>
+                    <div className="text-verm mt-1 text-[13px]">
+                      失效 {JSON.parse(t.invalidation_json || "[]")[0]?.below ?? "—"} · 至 {String(t.valid_until || "").slice(5, 16)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-1 pt-3">
+                <input value={note} onChange={(e) => setNote(e.target.value)}
+                  placeholder="写张便签" className="flex-1 rounded border border-line bg-transparent px-2 py-1.5 text-[12px]" />
+                <button onClick={addNote} className="rounded bg-line px-3 text-[12px] shrink-0">贴上</button>
+              </div>
+              <div className="max-h-20 overflow-y-auto mt-2 space-y-1">
+                {board.pinned_notes?.map((n: any) => (
+                  <div key={n.note_id} className="rounded-lg bg-wash px-2 py-1.5 text-[12px] flex justify-between gap-2">
+                    <span>📌 {n.content}</span>
+                    <button onClick={() => assistantApi.liveUnpin(n.note_id).then(load)} className="text-ink-faint hover:text-verm shrink-0">×</button>
                   </div>
                 ))}
               </div>
             </div>
-
-            <div className={card}>
+              </div>
+            </div>
+            <aside className="space-y-6 lg:sticky lg:top-4 min-w-0">
+              <div className={card}>
+              <strong>Trader 与模拟盘在做什么</strong>
+              <div className="mt-1 space-y-1 max-h-44 overflow-y-auto text-[12px]">
+                {(data.activity?.wakes || []).filter((w: any) => w.kind !== "scheduler").slice(0, 6).map((w: any, i: number) => (
+                  <div key={i} className="min-w-0">
+                    <span className="text-ink-faint">{String(w.bar_ts || "").slice(6)}</span>{" "}
+                    <span className="font-medium">{w.symbol}</span> <span className="text-gold">{w.wake_reason}</span>
+                  </div>
+                ))}
+                {(data.activity?.wakes || []).filter((w: any) => w.kind !== "scheduler").length === 0 &&
+                  <div className="text-ink-faint">无 Trader 唤醒（调度心跳已折叠至活动流水）</div>}
+                <div className="text-ink-faint">今日漏斗 feature_ready {fmt(data.pipeline?.stages?.feature_ready)} / trigger {fmt(data.pipeline?.stages?.trigger)} / order {fmt(data.pipeline?.stages?.order)}</div>
+              </div>
+            </div>
+              <div className={card}>
               <strong className="text-[13px]">Trader 活动流水</strong>
               <details open className="mt-2">
                 <summary className="text-[13px] text-ink-faint cursor-pointer">唤醒 {data.activity?.wakes?.length ?? 0} 次（最近）</summary>
@@ -601,6 +569,47 @@ export default function LiveWorkbenchPage() {
                 </div>
               </details>
             </div>
+              <div className={card}>
+              <strong className="text-[13px]">我的关注股</strong>
+              <div className="flex gap-1 mt-2">
+                <input value={watchSym} onChange={(e) => setWatchSym(e.target.value)}
+                  placeholder="如 600176 / 515880"
+                  className="flex-1 rounded border border-line bg-transparent px-2 py-1 text-[12px]" />
+                <button onClick={addWatch} className="rounded bg-line px-2 text-[12px] shrink-0">加</button>
+              </div>
+              <div className="mt-2 space-y-1 max-h-40 overflow-y-auto text-[12px]">
+                {data.watch?.length === 0 && <div className="text-ink-faint">还没关注任何标的</div>}
+                {data.watch?.map((w: any) => (
+                  <div key={w.symbol} className="flex justify-between">
+                    <span>{w.symbol}</span>
+                    <button onClick={() => assistantApi.liveRemoveWatch(w.symbol).then(load)}
+                      className="text-ink-faint hover:text-verm">×</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+              <div className={card}>
+              <strong className="text-[13px]">发现（快讯·热榜·社交）</strong>
+              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
+                {data.discovery?.length === 0 && <div className="text-ink-faint">暂无线索（worker 每 ~5 分钟轮询）</div>}
+                {data.discovery?.map((d: any) => (
+                  <div key={d.discovery_id} className="min-w-0">
+                    {d.local_ts && <span className="text-ink-faint text-xs">{d.local_ts}</span>}{" "}
+                    <span className="text-ink-faint text-xs">
+                      {d.adapter_id === "l2_flash" ? "快讯" : d.adapter_id === "dailyhot" ? "热榜" : "社交"}
+                    </span>{" "}
+                    {d.canonical_url ? (
+                      <a href={d.canonical_url} target="_blank" rel="noreferrer" className="truncate hover:text-gold">
+                        {d.title}
+                      </a>
+                    ) : (
+                      <span className="truncate">{d.title}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+            </aside>
           </div>
 
         </>

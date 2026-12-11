@@ -35,6 +35,11 @@ h1, h2, h3, .display-serif {
   font-variant-numeric: tabular-nums;
 }
 
+strong {
+  font-family: "Noto Serif SC", "Songti SC", serif;
+  font-weight: 600;
+}
+
 ::selection { background: rgba(176, 69, 46, 0.18); }
 
 /* 细墨线滚动条 */
@@ -52,3 +57,10 @@ h1, h2, h3, .display-serif {
     scroll-behavior: auto !important;
   }
 }
+
+/* v234 报头一次性入场（skill：一个编排好的瞬间；reduced-motion 全局已熔断） */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+.animate-rise { animation: rise 0.55s ease-out both; }
