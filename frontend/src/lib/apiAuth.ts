@@ -1,53 +1,24 @@
+// 精简版 apiAuth（v229 独立化）：只保留自有前端实际使用的 get/set/authHeaders。
+// SSE ticket 逻辑随 Vibe 壳一并移除（LiveWorkbenchPage/assistantApi 均未使用，
+// v229 迁移前已核实）。存储键名沿用 "vibe_trading_api_auth_key"——用户浏览器
+// 里已有的钥匙不因壳更换而失效。
 import { safeGet, safeRemove, safeSet } from "@/lib/storage";
 
 const STORAGE_KEY = "vibe_trading_api_auth_key";
 
 export function getApiAuthKey(): string {
-  return safeGet(STORAGE_KEY) || "";
+  return safeGet(STORAGE_KEY) ?? "";
 }
 
-export function setApiAuthKey(value: string): void {
-  const trimmed = value.trim();
-  if (trimmed) {
-    safeSet(STORAGE_KEY, trimmed);
-  } else {
-    safeRemove(STORAGE_KEY);
-  }
+export function setApiAuthKey(key: string): void {
+  safeSet(STORAGE_KEY, key);
+}
+
+export function clearApiAuthKey(): void {
+  safeRemove(STORAGE_KEY);
 }
 
 export function authHeaders(): Record<string, string> {
   const key = getApiAuthKey();
   return key ? { Authorization: `Bearer ${key}` } : {};
-}
-
-/**
- * Append a short-lived, single-use SSE ticket to an EventSource URL.
- *
- * A browser `EventSource` cannot set an `Authorization` header, so we exchange
- * the stored API key (sent in a header on this POST) for a one-shot ticket via
- * `POST /auth/sse-ticket`, then open the stream with `?ticket=`. This keeps the
- * long-lived key out of URLs, browser history, and proxy/access logs.
- *
- * When no key is stored the backend is in loopback dev mode (auth bypassed), so
- * the URL is returned unchanged and no ticket round-trip is made. Tickets are
- * single-use: every connect/reconnect must mint a fresh one, so callers invoke
- * this per connection attempt rather than caching the result.
- */
-export async function withAuthTicket(url: string): Promise<string> {
-  const key = getApiAuthKey();
-  if (!key) return url;
-  const res = await fetch("/auth/sse-ticket", {
-    method: "POST",
-    headers: authHeaders(),
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to obtain SSE ticket (HTTP ${res.status})`);
-  }
-  const data: unknown = await res.json();
-  const ticket = (data as { ticket?: unknown } | null)?.ticket;
-  if (typeof ticket !== "string" || !ticket) {
-    throw new Error("SSE ticket response missing ticket");
-  }
-  const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}ticket=${encodeURIComponent(ticket)}`;
 }

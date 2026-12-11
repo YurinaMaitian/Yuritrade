@@ -2314,3 +2314,29 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
 - 验证分工：沙箱编译终检 ✓；**本机 `python main.py` 起服 + 前端联调为法定
   验收**（用户本批明确本机先行验证流程）
 - 法定=本机 pytest（508 全绿预期：503+5）
+
+## 228.1 v228.1：pyproject addopts 双 -q 吞统计行修正（2026-12-11）
+
+- addopts 含 -q 与用户手敲 -q 叠加 → 统计行消失；已去 addopts 之 -q
+- 备忘：本机未配 API_AUTH_KEY 时 curl 直通属设计（无 key 仅本地回环）
+- 法定=本机 pytest（统计行恢复显示）
+
+## 229. v229：前端独立壳——Vite 最小工程（2026-12-11，独立化第二步）
+
+- 新壳 11 文件：package.json（依赖版本沿用 Vibe 锁定：react19/vite8/tailwind3.4/
+  lightweight-charts5.4）/ vite.config.ts（@→src 别名 + dev 代理 /api→8899）/
+  tsconfig / tailwind+postcss / index.html / main.tsx / App.tsx / index.css
+- 自有三文件原样搬入 src/（LiveWorkbenchPage/SymbolChart/assistantApi——路径别名
+  @/ 与 vite alias 兼容，零改动）；storage.ts 原文搬入；apiAuth 精简版——
+  去 SSE ticket（迁移前核实自有页面未使用），存储键名沿用旧钥匙名保证浏览器
+  存量 key 不失效
+- 路由不需要：页面内部自管理 Tabs；侧边栏那些 Vibe 页面随壳一并消失
+- 验证分工：沙箱无 node，**本机 npm install && npm run build 为法定验收**；
+  dev 模式 `npm run dev`（5173 代理到 8899）+ 生产 `npm run build` 后由
+  main.py 直接发 dist
+
+## 229.1 v229.1：vite.config __dirname 兼容写法（2026-12-11）
+
+- `__dirname` 在未来 configLoader:'native' 下不受支持——改 fileURLToPath(new
+  URL(...import.meta.url))，全版本通吃；npm run build 已验证通过（27 模块）
+- 备忘：开发模式是 `npm run dev`（5173 代理 8899），非 npx run dev

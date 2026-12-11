@@ -14,4 +14,4 @@ dependencies = [
 
 [tool.pytest.ini_options]
 testpaths = ["agent/tests"]
-addopts = "-k market_assistant -q"
+addopts = "-k market_assistant"   # v228.1: -q 与手敲 -q 叠加会吞统计行
