@@ -2370,3 +2370,32 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
   + NUL 切分——中文/空格/特殊字符免疫；v2 的失败上报机制原样保留
 - 教训入库：任何脚本消费 git 输出，凡涉及中文路径一律 -z + UTF8 双保险，
   不信默认编码行为
+
+## 231. v231 收官归档：独立化完成（2026-12-11）
+
+### 迁移终态
+- **运行时独立**：backend = 自有 main.py（venv/bin/python 直起，ExecStart 经
+  drop-in 覆盖落地）；五服务其余四兄弟模块路径不变、照常运行；caddy/数据目录/
+  .env 全部原样。唯一事故：ExecStart 缺解释器前缀（203/EXEC）→ drop-in 修复。
+- **仓库独立**：fork 已 detach（YurinaMaitian/Yuritrade 独立身份）→ 工作集
+  物理剥离 Vibe 文件（strip-vibe v3 根治中文路径，git ls-files -z + UTF-8）→
+  502 测试全绿 + 前端构建通过。git 历史完整保留全部批次史（v12→v230）。
+- **入库新件**：README.md / docs/OPS_RUNBOOK.md（v230 刷新）/ docs/MIGRATION_v230.md
+  / scripts/strip-vibe.ps1 / main.py / web_auth.py / pyproject.toml / requirements.txt
+  / frontend 独立壳 / .gitmessage / scripts/git-hooks/commit-msg（阿里规范）
+
+### 遗留尾巴（不紧急，独立安排）
+| 项 | 建议时机 |
+|---|---|
+| 新 dist 覆盖 frontend/dist + 强刷验证指纹 | 立即（若尚未做） |
+| venv 瘦身重建（旧 venv 功能正常，纯卫生） | 任意闲时 |
+| filter-repo 物理清 Vibe 历史（改写 SHA） | 迁移稳定 ≥2 周后 |
+| 目录重整去 agent/ 层（import 根统一，sed 批+测试门） | 下个改造窗口 |
+| 前端样式细节走样调 token | 用时发现再调 |
+| 老主题：flash 词表演进 / 数据完整性 Tab / 多模拟账户 | 原 backlog 顺延 |
+
+### 今日战果（2026-12-11 单日）
+v199-v231 共 30+ 批次：基线修复（11 collection error/快照漂移/文档链）、
+持仓日研、成交更正、核验守卫、universe_seed 根修、RAPID_CONTEXT、深研可证伪化
++论据上屏、简报双群分级、快讯跨源去重、前后端独立壳、仓库+运行时双脱钩、
+阿里 commit 规范落地。测试基线 502 全绿。
