@@ -21,10 +21,12 @@ def real_nav_curve(conn: sqlite3.Connection, days_back: int = 260) -> list:
     """v185：真实账户 NAV 曲线（从 live_workbench 迁入——overview 内嵌消费，
     消灭 /live/real-nav 独立路由的手动补丁故障模式）。本金+现金流水+持仓按日重估，
     逐日一点，首笔成交日→昨天；纯确定性，LLM 不碰。"""
+    ensure_trade_table(conn)
+    _ensure_col_superseded(conn)
     principal = float(get_principal(conn) or 100000)
     trades = conn.execute(
         "SELECT symbol, side, quantity, price, fee, traded_date FROM real_trade"
-        " WHERE confirmed_at IS NOT NULL ORDER BY traded_date").fetchall()
+        " WHERE confirmed_at IS NOT NULL AND superseded_by IS NULL ORDER BY traded_date").fetchall()
     if not trades:
         return []
     closes = {}
@@ -151,6 +153,70 @@ def confirm_trade(conn: sqlite3.Connection, ref: str, by: str = "qq") -> bool:
     return cur.rowcount > 0
 
 
+def _ensure_col_superseded(conn: sqlite3.Connection) -> None:
+    """v203：幂等添加 superseded_by 列（冲正链；老库 ALTER，新库走 real_trade_ddl 权威）。"""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(real_trade)")}
+    if "superseded_by" not in cols:
+        conn.execute("ALTER TABLE real_trade ADD COLUMN superseded_by TEXT")
+        conn.commit()
+
+
+def correct_trade(conn: sqlite3.Connection, old_id: str, corrected: dict,
+                  actor: str = "web", reason: str = "") -> str | None:
+    """v203：成交更正（spec §11.5 追加式冲正）。
+    原记录保留并挂 superseded_by；新行出生即 confirmed（用户在网页确认更正
+    数值即对真值的断言）。可更正 quantity/price/fee/traded_date；symbol/side
+    必须与原始记录一致（换标的不属于更正——边界诚实记录）。仅 confirmed 行
+    可冲正；重复冲正/未确认/标的方向不符/数值非法一律返回 None（调用方转
+    400，不静默）。
+    """
+    import uuid as _uuid
+    ensure_trade_table(conn)
+    _ensure_col_superseded(conn)
+    row = conn.execute("SELECT * FROM real_trade WHERE trade_id=?", (old_id,)).fetchone()
+    if row is None:
+        return None
+    d = dict(row)
+    if d.get("superseded_by"):
+        return None
+    if not d.get("confirmed_at"):
+        return None
+    symbol = str(corrected.get("symbol") or d["symbol"])
+    side = str(corrected.get("side") or d["side"])
+    if symbol != d["symbol"] or side != d["side"]:
+        return None
+    try:
+        qty = int(corrected["quantity"])
+        px = float(corrected["price"])
+        if qty <= 0 or px <= 0:
+            return None
+    except (KeyError, TypeError, ValueError):
+        return None
+    fee = corrected.get("fee", d.get("fee"))
+    fee = "" if fee is None else str(fee)
+    tdate = str(corrected.get("traded_date") or d["traded_date"])[:10]
+    new_id = f"{old_id}#c{_uuid.uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT INTO real_trade(trade_id, account_id, symbol, side, quantity,"
+        " price, amount, fee, traded_date, confirmed_at, confirmed_by, source,"
+        " created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (new_id, d.get("account_id") or "real", symbol, side, qty,
+         str(corrected["price"]), str(round(px * qty, 3)), fee, tdate,
+         now, actor, "correction", now))
+    conn.execute("UPDATE real_trade SET superseded_by=? WHERE trade_id=?",
+                 (new_id, old_id))
+    conn.commit()
+    audit(conn, "trade_corrected", actor="real_account",
+          detail={"old_id": old_id, "new_id": new_id, "by": actor,
+                  "reason": str(reason)[:200],
+                  "from": {"quantity": d["quantity"], "price": d["price"],
+                           "fee": d.get("fee"), "traded_date": d["traded_date"]},
+                  "to": {"quantity": qty, "price": str(corrected["price"]),
+                         "fee": fee, "traded_date": tdate}})
+    conn.commit()
+    return new_id
+
 def _last_price(conn: sqlite3.Connection, sym: str):
     try:
         row = conn.execute(
@@ -164,19 +230,20 @@ def _last_price(conn: sqlite3.Connection, sym: str):
 def _first_buy_date(conn: sqlite3.Connection, symbol: str):
     row = conn.execute(
         "SELECT MIN(traded_date) FROM real_trade"
-        " WHERE symbol=? AND side='buy' AND confirmed_at IS NOT NULL",
+        " WHERE symbol=? AND side='buy' AND confirmed_at IS NOT NULL AND superseded_by IS NULL",
         (symbol,)).fetchone()
     return row[0] if row else None
 
 def overview(conn: sqlite3.Connection) -> dict:
     principal = get_principal(conn)
     ensure_trade_table(conn)
+    _ensure_col_superseded(conn)
     positions: dict = {}
     cash_flow = 0.0
     if True:
         rows = conn.execute(
             "SELECT symbol, side, quantity, price, fee FROM real_trade"
-            " WHERE confirmed_at IS NOT NULL").fetchall()
+            " WHERE confirmed_at IS NOT NULL AND superseded_by IS NULL").fetchall()
         for r in rows:
             try:
                 px = float(r["price"] or 0)
@@ -213,11 +280,12 @@ def overview(conn: sqlite3.Connection) -> dict:
                         "last": last,
                         "value": round(val, 2) if val else None})
     cash = float(principal) + cash_flow
-    trades = [{"symbol": r["symbol"], "name": (conn.execute("SELECT name FROM instrument WHERE symbol=?", (r["symbol"],)).fetchone() or [r["symbol"].split(".")[0]])[0] or r["symbol"].split(".")[0], "side": r["side"], "quantity": r["quantity"],
+    trades = [{"symbol": r["symbol"], "name": (conn.execute("SELECT name FROM instrument WHERE symbol=?", (r["symbol"],)).fetchone() or [r["symbol"].split(".")[0]])[0] or r["symbol"].split(".")[0], "trade_id": r["trade_id"], "side": r["side"], "quantity": r["quantity"],
                "price": r["price"], "traded_date": r["traded_date"]}
               for r in conn.execute(
-                  "SELECT symbol, side, quantity, price, traded_date FROM real_trade"
-                  " WHERE confirmed_at IS NOT NULL ORDER BY created_at DESC LIMIT 20")]
+                  "SELECT trade_id, symbol, side, quantity, price, traded_date FROM real_trade"
+                  " WHERE confirmed_at IS NOT NULL AND superseded_by IS NULL"
+                  " ORDER BY created_at DESC LIMIT 20")]
     return {"principal": principal, "cash": round(cash, 2),
             "market_value": round(mv, 2), "total_asset": round(cash + mv, 2),
             "positions": out_pos, "trades": trades,

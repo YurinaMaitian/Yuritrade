@@ -11,4 +11,5 @@ fee=None 撞 NOT NULL（v136 实案）；v158 删 db.py DDL 导致 real_portfoli
 REAL_TRADE_DDL = """CREATE TABLE IF NOT EXISTS real_trade(
  trade_id TEXT PRIMARY KEY, account_id TEXT, symbol TEXT, side TEXT,
  quantity INTEGER, price TEXT, amount TEXT, fee TEXT, traded_date TEXT,
- confirmed_at TEXT, confirmed_by TEXT, source TEXT, created_at TEXT);"""
+ confirmed_at TEXT, confirmed_by TEXT, source TEXT, created_at TEXT,
+ superseded_by TEXT);"""

@@ -788,6 +788,24 @@ def register_assistant_routes(
             raise HTTPException(status_code=400, detail=str(exc))
         finally:
             conn.close()
+    @router.post("/real/trades/{trade_id}/correct")
+    def real_correct_trade(trade_id: str, body: dict,
+                             _auth: None = Depends(require_settings_write_auth)) -> dict:
+        """v203：成交更正（spec §11.5 追加式冲正）——原记录保留挂 superseded_by，
+        新行出生即 confirmed；重复冲正/未确认/标的方向不符/数值非法一律 400。"""
+        from ..market_assistant import real_account as _ra
+        conn = ma_db.open_db(db_file)
+        try:
+            new_id = _ra.correct_trade(conn, trade_id, body or {},
+                                       actor="web",
+                                       reason=str((body or {}).get("reason", "")))
+            if not new_id:
+                from fastapi import HTTPException
+                raise HTTPException(status_code=400,
+                                    detail="不可冲正：不存在/已冲正/未确认行/标的方向不符/数值非法")
+            return {"corrected_to": new_id}
+        finally:
+            conn.close()
     @router.get("/real/overview")
     def real_overview() -> dict:
         """真实账户总览（v150）：本金/现金/持仓聚合。本金经 QQ 对话或 system_metric 设置。"""
