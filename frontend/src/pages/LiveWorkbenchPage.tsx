@@ -1,5 +1,5 @@
 import SymbolChart from "@/components/SymbolChart";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 // ChatPanel 见文件底部
 import { assistantApi } from "@/lib/assistantApi";
 
@@ -349,7 +349,11 @@ export default function LiveWorkbenchPage() {
               </div>
             ))}
           </section>}
-          <button title="回到顶部" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          <button title="回到顶部" onClick={() => {
+              window.scrollTo({ top: 0, behavior: "smooth" });
+              document.querySelectorAll(".overflow-auto, .overflow-y-auto").forEach((el) =>
+                el.scrollTo({ top: 0, behavior: "smooth" }));
+            }}
             className="fixed bottom-6 right-6 z-30 w-10 h-10 rounded-full bg-[#6b5d43] text-white shadow-lg hover:bg-[#5a4d37] text-lg">↑</button>
         </div>
       )}

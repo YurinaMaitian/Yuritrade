@@ -179,6 +179,39 @@ def _render(title, first_seen_at, source_name, ev, holdings):
     return "\n".join(lines)
 
 
+def _bigrams(s: str) -> set:
+    import re as _re
+    s = _re.sub(r"\s+", "", s or "")
+    return {s[k:k + 2] for k in range(len(s) - 1)} or ({s} if s else set())
+
+
+def _title_similar(a: str, b: str, thr: float = 0.6) -> bool:
+    """v222 跨源同题判定：标题 bigram Jaccard ≥ thr。芯源微双源实案（财联社+东财
+    间隔 4 分钟各推一次，LLM 跟着烧双份）。"""
+    A, B = _bigrams(a), _bigrams(b)
+    if not A or not B:
+        return False
+    return len(A & B) / len(A | B) >= thr
+
+
+def _today_pushed_titles(conn) -> list:
+    """当日已直推的快讯标题（去前缀后的消息体第一行）。"""
+    from .db import utcnow
+    day = utcnow()[:10]
+    rows = conn.execute(
+        "SELECT body FROM notification"
+        " WHERE channel='qq:strategy' AND title LIKE '[快讯直推|%'"
+        " AND substr(created_at,1,10)=?"
+        " ORDER BY created_at DESC LIMIT 80", (day,)).fetchall()
+    out = []
+    for r in rows:
+        body = str(r[0] or "")
+        first = body.split("\n", 1)[0].strip()
+        if first:
+            out.append(first)
+    return out
+
+
 def scan(conn, limit=100):
     """扫增量（水位线 cursor）→ 逐条 evaluate → 入队+留痕 → 推进水位。"""
     ensure_trace_table(conn)
@@ -231,6 +264,14 @@ def scan(conn, limit=100):
             except Exception:
                 src = "l2_flash"
             body = _render(title or "", fsa or "", src, ev, holdings)
+            # v222 跨源同题去重：与当日已推标题 bigram Jaccard ≥0.6 → 抑制+审计
+            _plain = (title or "").strip()
+            if any(_title_similar(_plain, p) for p in _today_pushed_titles(conn)):
+                counts["duplicate"] = counts.get("duplicate", 0) + 1
+                audit(conn, "flash_duplicate_suppressed", actor="flash_alert",
+                      detail={"title": _plain[:120], "source": src})
+                conn.commit()
+                continue
             # v167：Dispatcher 按 channel 精确匹配 sender（outbox.py senders.get(r["channel"])；
             # "qq" 无 sender → 冻结 pending 永不投递（14:50 生产实案，三条 P0 全部 deferred）。
             # 路由规则与 v15 双群一致：P0/P1 必达 → qq:strategy；简报/运维类才走 qq:ops
@@ -239,6 +280,10 @@ def scan(conn, limit=100):
                 f"[快讯直推|{'P0' if ev['decision'] == 'p0' else 'P1'}] {title or ''}"[:80],
                 body, f"flash:{did}", priority=ev["decision"])
             counts[ev["decision"]] += 1
+            # v211 RAPID_CONTEXT：直推入队成功后登记异步补充解读（不等 LLM）
+            if notif_id:
+                from . import rapid_context as _rc
+                _rc.queue_for(conn, did, notif_id, title or "")
         else:
             counts["archive_only"] += 1
         conn.execute("INSERT OR REPLACE INTO flash_trace"

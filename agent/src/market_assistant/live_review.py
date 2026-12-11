@@ -485,6 +485,9 @@ class LiveReview:
             items = self.conn.execute(base + order, (_since,)).fetchall()
         except sqlite3.OperationalError:
             items = self.conn.execute(base + "ORDER BY retrieved_at DESC LIMIT 15", (_since,)).fetchall()
+        # v218 措辞纪律（§15.2/§156 待办#3）：挂单≠买入——策略挂出的限价单未成交时
+        # 严禁表述为"已买入/已建仓"；成交与否以成交记录为准，简报只陈述事实
+        _discipline = "措辞纪律：挂单≠买入——限价单未成交不得表述为已买入/已建仓；\n"
         # v69：原文全量进 prompt（此前截 60 字只剩标题骨架）；importance/relevance 标注随行
         def _tag(r):
             t = f"{r['imp'] or ''}"
@@ -495,6 +498,17 @@ class LiveReview:
             audit(self.conn, "brief_no_new_items", actor="live_review",
                   detail={"slot": slot})
             return None   # v142：窗口内无新发现——安静跳过，不复读旧闻
+
+        # v218 双群分级：窗口内有 high/critical 或持仓相关（rel≥0.5）→ 升级必达群
+        _hot = False
+        for _r in items:
+            try:
+                if str(_r["imp"] or "") in ("critical", "high") \
+                        or float(_r["rel"] or 0) >= 0.5:
+                    _hot = True
+                    break
+            except (TypeError, ValueError):
+                continue
         lines = "\n".join(f"- {_tag(r)} {r['title']}" for r in items)
         # v83：简报引用最新解读卡（前置 3 张，不重复占条目名额）
         try:
@@ -521,7 +535,7 @@ class LiveReview:
             "3) 篇幅纪律（v147 回调）：总览 ≤80 字；what ≤150 字（必须含主体+数字+"
             "传导机制，禁止空话）；why ≤120 字（影响链+受益/承压方）；watch ≤60 字"
             "（可执行盯梢点）。宁可少主题不可超字数。\n"
-            "快讯原文：\n" + lines +
+            "快讯原文：\n" + _discipline + lines +
             f"\n当日策略漏斗：{ftxt}\n"
             "输出 JSON：{\"overall\":\"一句话总览\",\"themes\":["
             "{\"theme\":\"...\",\"what\":\"...\",\"why\":\"...\","
@@ -551,12 +565,15 @@ class LiveReview:
                     seg += f" 盯：{str(th['watch']).strip()}"
                 lines_out.append(seg)
             body = "\n".join(lines_out)
-            nid = enqueue(self.conn, channel, f"简报 {slot[11:16]}", body,
+            _route = ("qq:strategy" if (_hot and str(channel).startswith("qq:"))
+                      else channel)
+            nid = enqueue(self.conn, _route, f"简报 {slot[11:16]}", body,
                           dedup_key=f"brief:{slot}", priority="p2")
         except Exception as exc:
             audit(self.conn, "brief_error", actor="live_review",
                   detail={"slot": slot, "error": str(exc)[:160]})
             return None
         audit(self.conn, "brief_generated", actor="live_review",
-              detail={"slot": slot, "notif_id": nid})
+              detail={"slot": slot, "notif_id": nid,
+                      "route": _route, "hot": _hot})
         return nid

@@ -30,6 +30,14 @@ def main() -> int:
                 r = flash_alert.scan(conn)
                 if r["evaluated"]:
                     print(f"[flash-watch] {r}", flush=True)
+                # v211 RAPID_CONTEXT：异步补充解读（LLM 失败只审计，不阻塞直推主循环）
+                try:
+                    from src.market_assistant import rapid_context as _rc
+                    rc_r = _rc.run_once(conn)
+                    if rc_r.get("processed") or rc_r.get("failed"):
+                        print(f"[flash-watch] rapid_context {rc_r}", flush=True)
+                except Exception as e:
+                    print(f"[flash-watch] rc error: {e!r}", flush=True)
             except Exception as e:
                 print(f"[flash-watch] error: {e!r}", flush=True)
             time.sleep(interval)
