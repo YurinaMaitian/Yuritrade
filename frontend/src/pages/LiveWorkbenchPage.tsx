@@ -706,7 +706,7 @@ export default function LiveWorkbenchPage() {
         <div className={card}>
           <div className="flex items-baseline justify-between">
             <strong>它看好的</strong>
-            <span className="text-[13px] text-[#a2937c]">每晚 15:10 全市场筛选（流动性/均线）+ LLM 深研；红=反对证据多，绿=支持多</span>
+            <span className="text-[13px] text-[#a2937c]">每晚 15:10 全市场筛选（流动性/均线）+ LLM 深研；红=反对证据多，绿=支持多；展开行=论据原文与板块</span>
           </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-[12px] min-w-[640px]">
@@ -718,9 +718,12 @@ export default function LiveWorkbenchPage() {
                     暂无候选——明早全市场宇宙播种后，每晚 20:00 自动更新
                   </td></tr>)}
                 {data.candidates?.map((c: any, i: number) => (
-                  <tr key={i} className="border-t border-[#e8dcc8]">
+                  <Fragment key={i}>
+                  <tr className="border-t border-[#e8dcc8]">
                     <td className="py-1.5">{c.night}</td>
-                    <td className="font-medium">{c.symbol ?? "—"}<span className="text-[#a2937c]"> {c.name}</span></td>
+                    <td className="font-medium">{c.symbol ?? "—"}<span className="text-[#a2937c]"> {c.name}</span>
+                      {c.sector ? <span className="ml-1 rounded bg-[#eee5d5] px-1 text-[11px] text-[#8a6a1f]">{c.sector}</span> : null}
+                    </td>
                     <td>{c.grade ?? "—"}</td>
                     <td><span className={String(c.tier).startsWith("候选") ? "text-[#2e7d4f] font-bold" : "text-[#8a6a1f]"}>{c.tier}</span></td>
                     <td>
@@ -729,7 +732,27 @@ export default function LiveWorkbenchPage() {
                       ) : "—"}
                       {c.action ? <div className="text-[#8a6a1f]">{c.action}</div> : null}
                     </td>
-                  </tr>))}
+                  </tr>
+                  {/* v214 论据上屏（v215 Fragment 包裹修语法）：support/against 文本随 v212 API 字段展开 */}
+                  {((c.support?.length || 0) + (c.against?.length || 0)) > 0 && (
+                    <tr className="border-t border-dashed border-[#eee5d5]">
+                      <td colSpan={5} className="py-1.5 pl-6 text-[12px] leading-5">
+                        {c.support?.length ? (
+                          <div className="text-[#2e7d4f]">
+                            <span className="font-medium">支持论据：</span>
+                            {c.support.map((s: string, j: number) => <div key={j}>· {s}</div>)}
+                          </div>
+                        ) : null}
+                        {c.against?.length ? (
+                          <div className="mt-0.5 text-[#b3543f]">
+                            <span className="font-medium">反对/未知：</span>
+                            {c.against.map((s: string, j: number) => <div key={j}>· {s}</div>)}
+                          </div>
+                        ) : null}
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>))}
               </tbody>
             </table>
           </div>
