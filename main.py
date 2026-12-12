@@ -11,8 +11,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from agent.src.api.assistant_routes import register_assistant_routes
-from agent.src.market_assistant.web_auth import (
+from api.assistant_routes import register_assistant_routes
+from market_assistant.web_auth import (
     require_local_or_auth,
     require_settings_write_auth,
 )

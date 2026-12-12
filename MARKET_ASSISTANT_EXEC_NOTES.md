@@ -384,7 +384,7 @@ model_benchmark.py + 迁移 v29：8 条脱敏合成基准集（事件方向期�
 run_benchmark 统计 schema 通过率/关键字段错误率/证据忠实度/p50p95
 延迟/超时率；approved 门槛=通过率≥75% 且字段错误≤0.3；无 call_fn 干跑
 =pending（不冒充通过）；binding_verdict 供绑定前查询。绑定三角色前
-用真实 API 跑：python -c "from src.market_assistant.model_benchmark import
+用真实 API 跑：python -c "from market_assistant.model_benchmark import
 run_benchmark; run_benchmark(c,'trader_fast','<模型>',call_fn=...)"
 
 ### 29. 实时工作台数据层（v38，2026-12-06）
@@ -796,7 +796,7 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
 - 门禁线建议：JSON ≥0.8 且字段齐全 ≥0.8 且 p95 ≤20s → 允许影子进分诊链
 - 背景：漏斗诊断发现 strategy_funnel_daily 生产无数据（日线历史<21 天 → 日线策略族静默，
   宇宙播种日线回填将解救）；actual_agent_call=0 为正确数据（无持仓不调 trader）
-- 用法：venv/bin/python -m agent.src.market_assistant.scripts.model_gate [--json]
+- 用法：venv/bin/python -m market_assistant.scripts.model_gate [--json]
 - v71.1：model_gate 超时 30→90s（免费模型 800tok 需 40s+）；max_tokens 改读 MA_LLM_MAX_OUTPUT_TOKENS（原写死 800 与用户预期错位）；新增 length 截断率指标=话痨度量化。首个实测信号：免费 preview 为三分诊 JSON 生成 802tok=指令遵从差
 
 ## 49. v72：note_prices 生产接线（big_yang/策略族空转根因）+ Gate 1 门禁判决（2026-12-07）
@@ -817,7 +817,7 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
   已有≥N 天跳过、seed_progress 断点续跑、--max-runtime 优雅退出、2.5s±1s 限频抖动、
   连续失败 10/20 退避 30/60/120s、30 连失败中止；缺核心表守卫+审计降级）
 - 限流纪律：~1400 只/小时，全量约 4 小时——睡前启动跑夜场
-- 用法：python -m agent.src.market_assistant.scripts.universe_seed seed-list；
+- 用法：python -m market_assistant.scripts.universe_seed seed-list；
   backfill --days 120 --max-runtime 25200
 - 沙箱冒烟六场景全过（akshare stub：打标/幂等/达标跳过/失败计数/缺表守卫/审计降级）
 - v73.1：seed-list 数据源切换 stock_info_a_code_name（交易所网页表头变更即炸，实案）→ stock_zh_a_spot_em（东财快照一次调用全 A+ETF+北交所）；列名优先+iloc 兜底
@@ -837,7 +837,7 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
   relevance=1.0+trader_review
 - 沙箱冒烟全过；待办：分诊结果接简报排序（v71 前端默认场景时）、LLM 分诊器影子 A/B
 - v74.1：三个旧契约测试改新契约（l2 原始先归档×2、push_daily 入库解耦×1）+ **compact JSON 修复**（json.dumps 默认带空格与查询 LIKE 不匹配——展示侧曾靠 python 兜底、简报 SQL 单独失效的真 bug）
-- v74.2：dashboard 500 修复——v70 的 pipeline 字段用了内联 __import__("agent.src...") 猜错导入根（backend 是 src.market_assistant，agent/ 在 sys.path），换顶层 from src.market_assistant import funnel_diagnose。教训：进别人模块先看它的 import 区再写代码
+- v74.2：dashboard 500 修复——v70 的 pipeline 字段用了内联 __import__("agent.src...") 猜错导入根（backend 是 src.market_assistant，agent/ 在 sys.path），换顶层 from market_assistant import funnel_diagnose。教训：进别人模块先看它的 import 区再写代码
 
 ## 52. v75：播种双源切换——交易所官方列表 + sina 日线（2026-12-07）
 
@@ -1435,7 +1435,7 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
   扩散候选）、与 E5 海外锚点联动
 - **测试**：test_market_assistant_v132.py 3 项；沙箱逻辑验证 3/3 PASS——法定=本机
   pytest -k market_assistant（预期 440）
-- 运维：板块填充跑一次 venv/bin/python -m agent.src.market_assistant.scripts.universe_sector
+- 运维：板块填充跑一次 venv/bin/python -m market_assistant.scripts.universe_sector
   （约 86 板块×0.3s ≈ 半分钟）；399006.SZ 指数日线回填用 universe_seed backfill 同路
 ## 107. v133：卡片自动抽关系（2026-12-08，用户提议："小卡能看全文，进出/停供消息应自动记录"）
 
@@ -1454,7 +1454,7 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
   REVIEWER_STRONG_MODEL（与 CHEAP/STRONG 对称；v126 的教训：兜底要落在读 env 的那层）
 - scripts/roles_audit.py：三角色（cheap/trader/reviewer）配置+基准 verdict+生产
   路径一页体检；--json 机读；退出码 0/1。用法：venv/bin/python -m
-  agent.src.market_assistant.scripts.roles_audit（跑前 source .env）
+  market_assistant.scripts.roles_audit（跑前 source .env）
 - **测试**：test_market_assistant_v134.py 2 项；沙箱逻辑验证 PASS——法定=本机
   pytest -k market_assistant（预期 443）
 - 行动项（用户）：.env 配 TRADER_FAST_MODEL/REVIEWER_STRONG_MODEL →
@@ -2009,7 +2009,7 @@ v139 morning_spike 升级评审（攒 2-4 周影子样本后）
 - **验证**：沙箱冒烟 9 规则+4 类体检全 ✓；法定=本机 pytest（基线 469+14=483
   全绿预期）。旧测试零改动——守卫没有破坏任何既有合同
 - **运维动作**：服务器跑一遍体检基线——
-  venv/bin/python -m agent.src.market_assistant.scripts.check_instrument
+  venv/bin/python -m market_assistant.scripts.check_instrument
     /home/minds/yuritrade-data/assistant.db
   有问题逐条人工眼检（不自动修是纪律，159583 那类错数据要人确认归属）
 - **文档链重建（重要）**：v201-v204 各批 EXEC_NOTES 均从上交原件重新增量、
@@ -2564,3 +2564,72 @@ v199-v231 共 30+ 批次：基线修复（11 collection error/快照漂移/文�
 ## 238.1 v238.1：v238 测试笔误修正（2026-12-12，测试侧，产品零改动）
 
 - 算了 now-5min 变量却插字面量"今日 03:00"→ 年龄断言 117 分爆——插入对象改回 ts
+
+## 239. v239：目录整改——去 agent/ 层，import 根统一（2026-12-12）
+
+- **新结构**：`market_assistant/`（包挂仓库根）/ `api/assistant_routes.py` /
+  `tests/market_assistant/<八域>/`；`agent/` 层整体移除
+- **改写规模**：254+39 主导入、25 相对导入、19 CLI 字符串、16 个 py 裸字符串形态
+  ——全部 `market_assistant` 单根；残留断言清零（EXEC_NOTES 历史叙述属史料豁免）
+- **conftest 简化**：注入仓库根即可（包在根），parents[N] 算计彻底退役；
+  pyproject testpaths→tests；strip-vibe keep 前缀同步
+- **235 个 py 编译全过**；测试门=本机 pytest（507 绿预期不变）
+- **部署耦合**：服务器四服务 systemd ExecStart 的 `-m agent.src.market_assistant...`
+  需同步改 `-m market_assistant...`（一条 sed 指令见当批交付）；backend 的
+  `python main.py` 不受影响
+
+## 239.1 v239.1：测试树改名 suites（包名撞车根治）+ 源文件路径去 src 段（2026-12-12）
+
+- **撞名实案**：测试树目录与包同名（market_assistant/）——pytest 把测试树目录
+  注入 sys.path 后，包名被空壳命名空间劫走（forward 等子模块 unknown location），
+  6 文件收集失败。根治：测试树改名 `tests/suites/`（conftest parents 层级不变）
+- **第二处**：v125/initpage/trace_v2 读源文件路径里的 `"src"` 段（v239 前包在
+  agent/src 下）——包已挂根，该段不存在，三处读取全修
+- 教训入库：测试树目录名永远不得与包名同名（namespace 劫持）；跨目录读取
+  源文件的路径构造必须跟包位置同步演化
+
+## 239.2 v239.2：清场脚本升级通用版（2026-12-12）
+
+- 实案：v239 改名 tests/suites 后旧树 tests/market_assistant 残留 → 每文件同名
+  双胞胎，112 收集错误。脚本 v2 内置废树白名单（幂等检测）+ 双缓存，任何
+  结构迁移后跑它即自愈；纪律再固化：**凡改名/迁移批，部署指令第一条就是
+  清场脚本**
+
+## 239.3 v239.3：pytest importlib 导入模式——prepend 整类病根治（2026-12-12）
+
+- 实案：包探针健康（__init__ 在位、路径唯一）但 pytest 内 `market_assistant.forward`
+  报 unknown location——prepend 模式把各测试目录注入 sys.path 搅乱命名空间解析；
+  5 文件（forward/premarket 系）首当其冲，同进程其余绑定正常故时好时坏
+- 根治：addopts 加 `--import-mode=importlib`——官方现代导入模式，不依赖
+  sys.path 目录注入，从机制上废除：同基名撞车/命名空间影子/目录注入三类
+  家族病（v218-v239  fought 的全部收集错误的总根）
+- 风险面：importlib 模式不将测试目录入 sys.path——测试若有"按裸名导入同目录
+  辅助模块"的写法会断；本仓全部经 market_assistant 包导入或自带插入，无此写法
+  （法定验证=本机一轮全绿）
+
+## 239.4 v239.4：全新检出流程立规 + .gitignore 补洞（2026-12-12）
+
+- **用户立规（覆盖式更新作废）**：交付树=完整项目 ⇒ 标准动作=删空（保 .git/
+  .env/node_modules/dist）再解压，磁盘与交付树字节级一致——本周末 5 次残留
+  活化石事故（v205→v239 连续）的总根治。scripts/fresh-checkout.ps1 固化
+- **.gitignore 补洞**：此前缺失（Vibe 原文件被 strip 删），裸 add -A 会吞噬
+  node_modules；标准 Python/前端/密钥忽略清单入库
+
+## 239.5 v239.5：conftest 抢先锁包绑定——pytest 全量/单跑不一致根治（2026-12-12）
+
+- 实案终局：文件沙箱两证清白 + 单文件 pytest 通过 + 全量收集 5 红
+  "unknown location"——全量时某先收集测试的模块级 sys.path 私货劫持
+  `market_assistant` 首次绑定为幽灵命名空间；单跑无此捣蛋鬼故正常
+- 根治（不必点名捣蛋鬼）：conftest 在一切测试模块前 `import market_assistant`
+  抢先绑定真身驻留 sys.modules——后续子模块解析只认已绑定包 __path__，
+  对任何后续路径污染免疫；同时兼容 pytest9 importlib/prepend 双模式
+- 教训（环境类故障终则）：解析类怪象（同机双面孔）先问"谁在首次绑定前动过
+  sys.path"——锁绑定比追凶便宜且一劳永逸
+
+## 239.6 v239.6：子模块同锁（forward 隐身实案免疫，2026-12-12）
+
+- 勘查器定案：父包绑定健康/路径唯一/PATHHITS 空，唯独 `market_assistant.forward`
+  未入 sys.modules——pytest9.2 进程内该子模块对导入器隐身（同机普通 python
+  正常导入），机理属 pytest9 导入怪癖家族，继续追性价比低
+- 免疫：conftest 预绑 `from market_assistant import forward`——测试导入句只查
+  sys.modules 不再走文件查找，机制无关地痊愈

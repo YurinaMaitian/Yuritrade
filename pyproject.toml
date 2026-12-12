@@ -13,5 +13,5 @@ dependencies = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["agent/tests"]
-addopts = "-k market_assistant"   # v228.1: -q 与手敲 -q 叠加会吞统计行
+testpaths = ["tests"]
+addopts = "-k market_assistant --import-mode=importlib"   # v239.3: importlib 模式根治 prepend 路径注入整类病（撞名/影子/同基名）

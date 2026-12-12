@@ -10,9 +10,9 @@ if (-not (Test-Path .git)) { Write-Host "必须在仓库根目录运行" -Foregr
 
 $keepPrefixes = @(
   "main.py", "pyproject.toml", "requirements.txt", ".gitmessage", ".gitignore", ".gitattributes",
-  "agent/src/market_assistant/",
-  "agent/src/api/assistant_routes.py",
-  "agent/tests/test_market_assistant_",
+  "market_assistant/",
+  "api/assistant_routes.py",
+  "tests/",
   "frontend/package.json", "frontend/package-lock.json",
   "frontend/vite.config.ts", "frontend/tsconfig.json",
   "frontend/tailwind.config.js", "frontend/postcss.config.js", "frontend/index.html",
