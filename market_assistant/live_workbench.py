@@ -733,13 +733,44 @@ def position_reviews(conn: sqlite3.Connection, limit: int = 8) -> list:
     return out[:limit]
 
 
-def data_health(conn: sqlite3.Connection) -> dict:
+
+
+def _expected_bars_bj(now_bj) -> int:
+    """截至北京时刻今日应采到的分钟 bar 数（9:30-11:30 + 13:00-15:00，1 根/分钟）。
+
+    休市日（周末）返回 0——缺口只在交易日盘中有意义；now 注入可测（v210 纪律）。
+    """
+    if now_bj.weekday() >= 5:
+        return 0
+    t = now_bj.hour * 60 + now_bj.minute
+    am = max(0, min(t, 11 * 60 + 30) - (9 * 60 + 30))
+    pm = max(0, min(t, 15 * 60) - (13 * 60))
+    return am + pm
+
+
+def data_health(conn: sqlite3.Connection, now_iso: str = None) -> dict:
     """数据健康（spec §17A.6 DQI 的 MVP）：行情新鲜度 / 槽位心跳 / 来源覆盖 / 宇宙映射。
 
     全块 fail-soft——单表缺失不影响其他块；北京日期口径（+8 hours）与全库一致。
     周末盘外全部"高龄"属正常，看板只如实呈现年龄。
     """
     out: dict = {"bars": [], "slots": [], "sources": [], "universe": {}}
+
+    # 今日期望 bar 数（北京口径；休市日 0——缺口只在交易日盘中有意义）
+    try:
+        from datetime import datetime as _dt
+        from datetime import timezone as _tz, timedelta as _td
+        if now_iso:
+            _now = _dt.fromisoformat(str(now_iso).replace("Z", "+00:00"))
+            if _now.tzinfo is None:
+                _now = _now.replace(tzinfo=_tz.utc)
+        else:
+            from .db import utcnow as _utcnow
+            _now = _dt.fromisoformat(_utcnow().replace("Z", "+00:00"))
+        now_bj = _now + _td(hours=8)   # 统一 +8 转北京（与全库北京口径一致）
+        expected = _expected_bars_bj(now_bj)
+    except Exception:
+        expected = 0
 
     # 行情新鲜度：近两日有 bar 的标的——最新一根的年龄（分钟）+ 今日根数
     try:
@@ -760,7 +791,8 @@ def data_health(conn: sqlite3.Connection) -> dict:
             except (TypeError, ValueError):
                 pass
             out["bars"].append({"symbol": r["symbol"], "latest": str(r["latest"])[:16],
-                                "age_min": age_min, "bars_2d": r["n"], "today": r["n_today"]})
+                                "age_min": age_min, "bars_2d": r["n"], "today": r["n_today"],
+                                "expected": expected, "gap": max(0, expected - (r["n_today"] or 0))})
     except sqlite3.Error:
         pass
 

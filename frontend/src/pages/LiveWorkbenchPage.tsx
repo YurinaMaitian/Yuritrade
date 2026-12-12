@@ -88,7 +88,7 @@ const ACCOUNTS = [
 ];
 
 export default function LiveWorkbenchPage() {
-  console.log('[lw-build v238-ledger');
+  console.log('[lw-build v240-ledger');
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -229,14 +229,15 @@ export default function LiveWorkbenchPage() {
               <div className="text-sm leading-6 mb-3">
                 <div className="flex gap-3 border-b border-line py-1 text-ink-faint text-xs">
                   <span className="w-36">标的</span><span className="w-24">最新 bar</span>
-                  <span className="w-20">年龄</span><span>今日根数</span>
+                  <span className="w-20">年龄</span><span className="w-16">今日</span><span>缺口</span>
                 </div>
                 {data.data_health.bars.slice(0, 12).map((b: any) => (
                   <div key={b.symbol} className="flex gap-3 border-b border-line py-1">
                     <span className="w-36 stat-num">{b.symbol}</span>
                     <span className="w-24 stat-num text-ink-faint">{b.latest}</span>
                     <span className={"w-20 stat-num " + ((b.age_min ?? 0) > 30 ? "text-verm" : (b.age_min ?? 0) > 10 ? "text-gold" : "text-pine")}>{b.age_min ?? "—"}分</span>
-                    <span className="stat-num">{b.today}</span>
+                    <span className="stat-num">{b.today}{b.expected ? <span className="text-ink-faint">/{b.expected}</span> : null}</span>
+                    <span className={"stat-num " + ((b.gap ?? 0) > 0 ? "text-verm font-bold" : "text-pine")}>{(b.expected ?? 0) > 0 ? (b.gap ?? 0) : "—"}</span>
                   </div>
                 ))}
               </div>
