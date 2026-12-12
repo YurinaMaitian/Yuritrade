@@ -693,3 +693,41 @@ def trader_activity(conn: sqlite3.Connection, limit: int = 20) -> dict:
 def _now() -> str:
     from .db import utcnow
     return utcnow()
+
+
+def position_reviews(conn: sqlite3.Connection, limit: int = 8) -> list:
+    """持仓日研（v202 落库）最新有数据日的全部条目——主栏"盯仓"面板数据源。
+
+    取 MAX(day) 而非"今天"：8:30 槽跑完前展示昨夜批次余温，跑完自动切今日；
+    表缺失/无数据安静返回 []（前端面板自行隐藏）。high 优先排序。
+    """
+    try:
+        day = conn.execute("SELECT MAX(day) FROM position_daily_review").fetchone()[0]
+    except sqlite3.Error:
+        return []
+    if not day:
+        return []
+    rows = conn.execute(
+        "SELECT day, symbol, account_type, quantity, cost, watch_level,"
+        " payload_json FROM position_daily_review"
+        " WHERE day=? ORDER BY CASE watch_level"
+        " WHEN 'high' THEN 0 WHEN 'watch' THEN 1 ELSE 2 END, symbol",
+        (day,)).fetchall()
+    out = []
+    for r in rows:
+        try:
+            payload = json.loads(r["payload_json"] or "{}")
+        except (TypeError, ValueError):
+            payload = {}
+        out.append({
+            "day": r["day"], "symbol": r["symbol"], "account_type": r["account_type"],
+            "quantity": r["quantity"], "cost": r["cost"], "watch_level": r["watch_level"],
+            "facts_delta": payload.get("facts_delta", ""),
+            "risk_state": payload.get("risk_state", ""),
+            "still_holding_reason": payload.get("still_holding_reason", ""),
+            "counter_evidence": payload.get("counter_evidence", ""),
+            "exit_review": payload.get("exit_review", ""),
+            "flat_view": payload.get("flat_view", ""),
+            "position_view": payload.get("position_view", ""),
+        })
+    return out[:limit]

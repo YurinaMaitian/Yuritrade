@@ -88,7 +88,7 @@ const ACCOUNTS = [
 ];
 
 export default function LiveWorkbenchPage() {
-  console.log('[lw-build v235-broadsheet');
+  console.log('[lw-build v237-ledger');
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -486,7 +486,40 @@ export default function LiveWorkbenchPage() {
             </div>
             </aside>
               <div className="space-y-6 min-w-0">
-              <div className={card}>
+              {/* v237 盯仓面板：持仓日研（v202 落库）——持有者视角每日快扫，主栏置顶 */}
+            {(data.position_reviews?.length ?? 0) > 0 && (
+              <section className={card}>
+                <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                  <strong>今晨盯仓 · {data.position_reviews[0]?.day}</strong>
+                  <span className="text-[11px] text-ink-faint">每日 8:30 快扫 · 持仓不提高事实评分</span>
+                </div>
+                <div className="mt-2 space-y-3">
+                  {data.position_reviews.map((r: any) => (
+                    <article key={r.symbol + ":" + r.account_type}
+                      className={"border-l-4 pl-3 " + (r.watch_level === "high" ? "border-verm" : r.watch_level === "watch" ? "border-gold" : "border-line")}>
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <span className="stat-num text-[15px] font-bold">{r.symbol}</span>
+                        <span className="text-xs text-ink-faint">{r.account_type === "real" ? "真实" : "模拟"} · {r.quantity} 股</span>
+                        {r.watch_level === "high" ? <span className="display-serif inline-block rotate-[-2deg] bg-verm px-1.5 py-0.5 text-[10px] tracking-widest text-paper shadow-[1px_1px_0_rgba(42,37,30,0.3)]">警</span> : null}
+                        {r.watch_level === "watch" ? <span className="display-serif bg-gold-warm px-1.5 py-0.5 text-[10px] tracking-widest text-paper">盯</span> : null}
+                      </div>
+                      {r.facts_delta && r.facts_delta !== "无" ? <div className="mt-1 text-sm"><span className="text-ink-faint">事实变化｜</span>{r.facts_delta}</div> : null}
+                      {r.still_holding_reason ? <div className="mt-0.5 text-sm"><span className="text-ink-faint">持有理由｜</span>{r.still_holding_reason}</div> : null}
+                      {r.counter_evidence ? <div className="mt-0.5 text-sm text-verm"><span className="text-ink-faint">反证｜</span>{r.counter_evidence}</div> : null}
+                      {r.exit_review ? <div className="mt-0.5 text-sm"><span className="text-ink-faint">退出复核｜</span>{r.exit_review}</div> : null}
+                      {(r.flat_view || r.position_view) ? (
+                        <div className="mt-1 grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1 text-[12px] leading-relaxed text-ink-soft">
+                          {r.flat_view ? <div><span className="text-ink-faint">空仓视角｜</span>{r.flat_view}</div> : null}
+                          {r.position_view ? <div><span className="text-ink-faint">持仓视角｜</span>{r.position_view}</div> : null}
+                        </div>
+                      ) : null}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            <div className={card}>
               <strong>重要事件及证据</strong>
               <div className="mt-1 space-y-2.5">
                 {(data.cards || []).length === 0 && <div className="text-[12px] text-ink-faint">暂无解读卡</div>}
