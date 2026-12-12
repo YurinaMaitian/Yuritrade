@@ -94,7 +94,11 @@ def openai_compatible_client() -> Callable[[str, str, int], tuple[dict, Decimal]
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0]
         data = json.loads(text)
-        usage = client.get_last_run_info() if hasattr(client, "get_last_run_info") else None
+        # v236：langchain ChatOpenAI 没有 get_last_run_info（hasattr 恒 False →
+        # token 永远记不进账，12-12 查账实案全 NULL）——改标准 usage_metadata 取量，
+        # OpenAI 风格 token_usage 兜底；analyzer 消费端按 prompt/input 多键读取
+        usage = getattr(msg, "usage_metadata", None) \
+            or (getattr(msg, "response_metadata", None) or {}).get("token_usage")
         # v38：token 用量挂到 call 上供 analyzer 落库（不改 2 元组返回签名）
         try:
             call.last_usage = dict(usage) if usage else None

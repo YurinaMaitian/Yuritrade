@@ -90,6 +90,10 @@ class LiveReview:
         if self.review_interval <= 0:
             return "disabled"
         slot = self._cst(now_iso)
+        # v236：休市日不推简报（周六/周日闸门；精确到节假日的交易所日历另立项）
+        from datetime import datetime as _dt
+        if _dt.strptime(slot[:10], "%Y-%m-%d").weekday() >= 5:
+            return None
         hh, mm = int(slot[11:13]), int(slot[14:16])
         # v77 夜间降频：交易时段（09:15-15:00）按配置间隔；盘外自动放宽到
         # MA_REVIEW_NIGHT_INTERVAL（默认 30 分钟）——盘后心跳太密观感吵
@@ -457,6 +461,10 @@ class LiveReview:
         if not self.brief_enabled:
             return None
         slot = self._cst(now_iso)
+        # v236：休市日不推简报（周六/周日闸门；精确到节假日的交易所日历另立项）
+        from datetime import datetime as _dt
+        if _dt.strptime(slot[:10], "%Y-%m-%d").weekday() >= 5:
+            return None
         hh, mm = int(slot[11:13]), int(slot[14:16])
         is_intraday = ((hh == 9 and mm >= 30) or (10 <= hh <= 14) or (hh == 15 and mm == 0)) \
             and slot[14:16] in self.brief_minutes

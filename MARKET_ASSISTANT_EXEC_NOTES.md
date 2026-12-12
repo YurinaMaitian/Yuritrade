@@ -2483,3 +2483,59 @@ v199-v231 共 30+ 批次：基线修复（11 collection error/快照漂移/文�
 
 - 写死 2026-12-11 的种子次日过期（v210"日期断言全相对化"纪律第七案）——
   改 utcnow 动态生成。"凡日期参与断言必相对化"正式列入打包前 AST 检查项
+
+## 236. v236：token 断链根修 + 休市简报闸门 + 测试域目录化（2026-12-12）
+
+### token 归零根修（llm/client.py）
+- 根因：`get_last_run_info()` 是 hasattr 幻觉——langchain ChatOpenAI 无此方法，
+  hasattr 恒 False → usage 恒 None → tokens_in/out 全 NULL（12-12 查账实案）
+- 修法：标准 `msg.usage_metadata` 取量，OpenAI 风格 `token_usage` 兜底；
+  analyzer 消费端按 prompt/input 多键读取，双端对齐
+
+### 休市日简报闸门（live_review）
+- maybe_brief + maybe_review 双槽同闸：slot 日期周六/周日直接静默（精确节假日
+  日历另立项）；测试 test_weekend_no_brief（相对化取本周六，v210 纪律）
+
+### 测试目录结构整改（用户立规）
+- `agent/tests/market_assistant/{discovery,research,execution,ledger,agent,desk,notify}/`
+  八域归位 105 个文件 + 根 conftest 统一注入 repo root 与 root/src——
+  **消灭"写死 parents[N]"整类脆弱性**，目录深度从此与导入无关
+- 各域：discovery 发现情报 / research 研究候选 / execution 回放撮合内核 /
+  ledger 真实账本 / agent 对话决策链 / desk 工作台数据 / notify 推送通知
+- misc 收容所清空删除；106 文件编译全过；-k market_assistant 过滤与
+  testpaths 无需变更（模块名不变、递归收集）
+
+## 236.1 v236.1：结构调整后清场脚本（2026-12-12）
+
+- 实案：FULL 包只覆盖/新增不删除——旧平铺测试与新嵌套同名文件并存，pytest
+  basename 撞模块名（import file mismatch）；__pycache__/.pytest_cache 陈旧记录
+  加重症状。cleanup-after-restructure.ps1 一键清场（旧文件+双缓存）
+- **纪律入库：凡目录结构/文件迁移批次，交付物必附清场脚本**，并在部署指令里
+  放在 pytest 之前
+
+## 236.2 v236.2：conftest 路径根修——包真身在 agent/src（2026-12-12）
+
+- 实案：31 文件 ModuleNotFoundError——初版 conftest 注入"仓库根/src"，该目录
+  不存在；包真实位置 agent/src/market_assistant。正解双注入：agent/（src.
+  market_assistant 风格）+ agent/src/（market_assistant 风格）
+- 教训：注入路径前必须以"真实存在的目录"断言（os.path.isdir），禁止按推断
+  的层级拼路径——本次若加 isdir 断言即首格拦截
+
+## 236.3 v236.3：parents[N] 文件读取自愈（2026-12-12）
+
+- 迁移后唯一漏网：v125 用 parents[1] 直读 db.py 源文件做 AST 断言（跨行写法，
+  首锚单行未中）——深度 +2 修正；32 处 sys.path 插入统一 +2 自愈
+- 全树扫描确认仅这两类 parents 用法，无第三类漏网
+
+## 236.4 v236.4：trace_v2 矩阵路径 + v116 契约对齐（2026-12-12）
+
+- trace_v2：MATRIX_PATH 用 `.parent.parent` 链（非 parents[N] 方括号）——双扫描
+  漏网第三案；改 parents[3]。全树 `.parent` 链式用法扫描确认无其他漏网
+- v116：`_intel_digest` 词表契约自 v118 起=instrument.name+code6（模块文档
+  字符串确立的既有行为，深研召回特性），老测试停在 v116 原始契约（空名=纯
+  代码）——**以产品文档为准更新测试**（代码/名称双通道断言），不回退产品
+
+## 236.5 v236.5：trace 矩阵套件解析器分域适配（2026-12-12）
+
+- test_trace_test_functions_exist 原按同目录解析矩阵引用的套件文件——分域后
+  套件散居七目录，改 rglob 全树定位 + 无命中显式断言
