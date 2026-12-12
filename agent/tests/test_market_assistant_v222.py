@@ -31,8 +31,11 @@ def test_title_similar_cross_source_dup():
 
 
 def test_today_pushed_titles_extraction(conn):
+    # v235.1：种子日期必须相对"今天"——写死绝对日期的次日起即失效（v210 纪律第七案）
+    from datetime import datetime, timezone
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%dT09:00:00Z")
     body = "芯源微：增持" + chr(10) + "详情"
     conn.execute("INSERT INTO notification(notif_id, channel, title, body, dedup_key,"
                  " priority, status, attempts, created_at) VALUES('n1','qq:strategy',"
-                 " '[快讯直推|P1] 旧',?,'d1','p1','sent',0,'2026-12-11T09:00:00Z')", (body,))
+                 " '[快讯直推|P1] 旧',?,'d1','p1','sent',0,?)", (body, today))
     assert flash_alert._today_pushed_titles(conn) == ["芯源微：增持"]

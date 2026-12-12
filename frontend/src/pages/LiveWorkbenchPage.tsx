@@ -88,7 +88,7 @@ const ACCOUNTS = [
 ];
 
 export default function LiveWorkbenchPage() {
-  console.log('[lw-build v234.1-broadsheet');
+  console.log('[lw-build v235-broadsheet');
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -200,13 +200,13 @@ export default function LiveWorkbenchPage() {
         <header className="text-center w-full animate-rise">
           <div className="flex items-end justify-between text-[11px] text-ink-faint">
             <span>个人投顾内参 · 研究辅助</span>
-            <span>第{Math.floor((Date.now() - new Date(2026, 10, 1).getTime()) / 864e5) + 1} 期</span>
+            <span className="flex items-center gap-2">第{Math.floor((Date.now() - new Date(2026, 10, 1).getTime()) / 864e5) + 1} 期<span className="rounded bg-verm-wash px-1.5 py-0.5 text-[10px] text-verm">真实自动交易已禁用</span></span>
           </div>
           <h1 className="mt-1 text-4xl md:text-5xl leading-none" style={{ letterSpacing: "0.12em" }}>实时工作台</h1>
           <div className="mt-2 text-[11px] tracking-[0.35em] text-ink-faint">YURITRADE · 数字账房</div>
           <div className="mt-3 border-y-4 border-double border-ink py-1.5 flex items-center justify-between gap-3 text-xs flex-wrap">
             <span className="text-ink-soft">{new Date().toLocaleDateString("zh-CN", { dateStyle: "full" })}</span>
-            <span className="rounded bg-verm-wash px-1.5 py-0.5 text-verm">真实自动交易已禁用</span>
+            
             {msg ? <span className="text-verm">{msg}</span> : null}
             <div className="flex gap-0.5">
           {(["overview", "intel", "portfolio", "picks"] as Tab[]).map((t) => (
@@ -218,12 +218,6 @@ export default function LiveWorkbenchPage() {
           </div>
         </header>
 
-        {!isReal && (
-        <button onClick={() => setShowReset(true)}
-          className="rounded border border-line px-2 py-1 text-[13px] text-verm hover:bg-verm-wash">
-          重置模拟仓…
-        </button>
-      )}
       </div>
 
       {tab === "audit" && (
@@ -393,126 +387,7 @@ export default function LiveWorkbenchPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-[2fr_1fr] gap-6 items-start">
-            <div className="space-y-6 min-w-0">
-              <div className={card}>
-              <strong>重要事件及证据</strong>
-              <div className="mt-1 space-y-2.5">
-                {(data.cards || []).length === 0 && <div className="text-[12px] text-ink-faint">暂无解读卡（盘中随深读条目产出）</div>}
-                {(data.cards || []).slice(0, 8).map((c: any) => (
-                  <div key={c.card_id} className="text-[12px] min-w-0">
-                    <div className="flex items-baseline gap-2"><span className="stat-num text-[11px] text-ink-faint shrink-0">{String(c.created_at).slice(6)}</span>
-                    <span className={"font-serif text-[15px] font-bold leading-snug " + (c.wake_status !== "archive" ? "text-verm-deep" : "text-ink")}>{c.theme}</span></div>
-                    <div className="text-sm leading-relaxed text-ink-soft">{c.what}</div>
-                    {c.why ? <div className="text-[11px] text-gold">影响：{c.why}</div> : null}
-                  </div>
-                ))}
-              </div>
-            </div>
-              <div className={card}>
-              <strong>现在需要注意什么</strong>
-              <div className="mt-1 space-y-1 text-[12px]">
-                <div>持仓 {fmt(paper?.positions?.length)} 只 / 候选 {fmt(data.candidates?.length)} 只 / 解读卡 {fmt(data.pipeline?.stages?.cards)} 张</div>
-                <div>今日 LLM ¥{u.today?.cost ?? 0}（{fmt(u.today?.calls)} 次，含小卡解析）</div>
-                <div>非心跳唤醒 {fmt(data.pipeline?.stages?.wake)} 次 / 简报 {fmt(data.briefings?.length)} 条</div>
-                {data.briefings?.[0] && <div>最新：{String(data.briefings[0].created_at).slice(6)} {data.briefings[0].title}</div>}
-              </div>
-            </div>
-              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                <div className={card}>
-              <strong className="text-[13px]">收集文件（官方公告）</strong>
-              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
-                {data.files?.length === 0 && <div className="text-ink-faint">暂无</div>}
-                {data.files?.map((f: any) => (
-                  <div key={f.doc_id} className="flex gap-2 min-w-0">
-                    <span className="text-ink-faint shrink-0">{String(f.fetched_at || "").slice(5, 10)}</span>
-                    {f.source_url ? (
-                      <a href={f.source_url} target="_blank" rel="noreferrer" onClick={() => markSeen(f.doc_id)}
-                        title={f.title + "（点击在新标签打开原文）"}
-                        className={`truncate underline decoration-dotted underline-offset-2 ${
-                          seen.has(f.doc_id) ? "text-ink-faint" : "text-ink hover:text-gold"}`}>
-                        {f.title}
-                      </a>
-                    ) : (
-                      <button onClick={() => markSeen(f.doc_id)} title={f.title}
-                        className={`truncate text-left underline decoration-dotted underline-offset-2 ${
-                          seen.has(f.doc_id) ? "text-ink-faint" : "text-ink hover:text-gold"}`}>
-                        {f.title}
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <div className="text-xs text-ink-faint mt-2">灰色=已读；点击在新标签打开原文</div>
-            </div>
-                <div className={card}>
-              <strong className="text-[13px]">复盘包 / 简报</strong>
-              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
-                {/* v68：简报渲染——此前后端已下发 data.briefings 但本面板只渲染
-                    data.reviews（EOD 复盘包），盘中简报从未上屏（2026-12-07 实案） */}
-                {data.briefings?.length > 0 && (
-                  <div className="space-y-1 mb-2">
-                    {data.briefings.slice(0, 6).map((b: any) => (
-                      <div key={b.notif_id} className="min-w-0">
-                        <div className="text-xs text-ink-faint">
-                          {String(b.created_at || "").slice(11, 16)} · 简报 · {b.status}
-                        </div>
-                        <div className="truncate">{b.title}</div>
-                        <div className="text-[13px] text-gold whitespace-pre-wrap">{b.body}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {data.reviews?.length === 0 && <div className="text-ink-faint">暂无（EOD 后生成）</div>}
-                {data.reviews?.map((r: any) => (
-                  <div key={r.review_id} className="flex justify-between items-center gap-2">
-                    <span className="truncate">{r.plan_date} 复盘</span>
-                    <a href={`/api/assistant/live/review-export?plan_date=${r.plan_date}`} download
-                      className="shrink-0 rounded border border-line px-1.5 text-[13px] hover:bg-wash">下载</a>
-                  </div>
-                ))}
-              </div>
-              {board.premarket?.[0] && (
-                <div className="text-xs text-ink-faint pt-2 mt-2 border-t border-line">
-                  盘前 {board.premarket[0].plan_date}: {board.premarket[0].plan_note || "—"}
-                </div>
-              )}
-            </div>
-              </div>
-              {/* 朱批栏：批注带朱砂压边 */}
-              <div className="relative">
-                <span className="display-serif absolute -top-2.5 left-3 z-10 rotate-[-2deg] bg-verm px-1.5 py-0.5 text-[10px] tracking-widest text-paper shadow-[1px_1px_0_rgba(42,37,30,0.3)]">朱批</span>
-                <div className={card}>
-              <strong>决策便利贴</strong>
-              {board.theses?.length === 0 && <div className="text-[12px] text-ink-faint mt-2">暂无活跃决策</div>}
-              <div className="max-h-44 overflow-y-auto mt-2 space-y-2">
-                {board.theses?.map((t: any) => (
-                  <div key={t.thesis_id} className="rounded-lg bg-card border border-line p-2.5 text-[12px]">
-                    <div className="flex justify-between"><strong>{t.symbol}</strong>
-                      <span className="text-ink-faint text-xs">{t.playbook_id}</span></div>
-                    <div className="mt-0.5">{t.thesis_statement}</div>
-                    <div className="text-verm mt-1 text-[13px]">
-                      失效 {JSON.parse(t.invalidation_json || "[]")[0]?.below ?? "—"} · 至 {String(t.valid_until || "").slice(5, 16)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="flex gap-1 pt-3">
-                <input value={note} onChange={(e) => setNote(e.target.value)}
-                  placeholder="写张便签" className="flex-1 rounded border border-line bg-transparent px-2 py-1.5 text-[12px]" />
-                <button onClick={addNote} className="rounded bg-line px-3 text-[12px] shrink-0">贴上</button>
-              </div>
-              <div className="max-h-20 overflow-y-auto mt-2 space-y-1">
-                {board.pinned_notes?.map((n: any) => (
-                  <div key={n.note_id} className="rounded-lg bg-wash px-2 py-1.5 text-[12px] flex justify-between gap-2">
-                    <span>📌 {n.content}</span>
-                    <button onClick={() => assistantApi.liveUnpin(n.note_id).then(load)} className="text-ink-faint hover:text-verm shrink-0">×</button>
-                  </div>
-                ))}
-              </div>
-            </div>
-              </div>
-            </div>
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_2fr] gap-6 items-start">
             <aside className="space-y-6 lg:sticky lg:top-4 min-w-0">
               <div className={card}>
               <strong>Trader 与模拟盘在做什么</strong>
@@ -591,7 +466,7 @@ export default function LiveWorkbenchPage() {
               <div className={card}>
               <strong className="text-[13px]">发现（快讯·热榜·社交）</strong>
               <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
-                {data.discovery?.length === 0 && <div className="text-ink-faint">暂无线索（worker 每 ~5 分钟轮询）</div>}
+                {data.discovery?.length === 0 && <div className="text-ink-faint">暂无线索</div>}
                 {data.discovery?.map((d: any) => (
                   <div key={d.discovery_id} className="min-w-0">
                     {d.local_ts && <span className="text-ink-faint text-xs">{d.local_ts}</span>}{" "}
@@ -610,6 +485,125 @@ export default function LiveWorkbenchPage() {
               </div>
             </div>
             </aside>
+              <div className="space-y-6 min-w-0">
+              <div className={card}>
+              <strong>重要事件及证据</strong>
+              <div className="mt-1 space-y-2.5">
+                {(data.cards || []).length === 0 && <div className="text-[12px] text-ink-faint">暂无解读卡</div>}
+                {(data.cards || []).slice(0, 8).map((c: any) => (
+                  <div key={c.card_id} className="text-[12px] min-w-0">
+                    <div className="flex items-baseline gap-2"><span className="stat-num text-[11px] text-ink-faint shrink-0">{String(c.created_at).slice(6)}</span>
+                    <span className={"font-serif text-[15px] font-bold leading-snug " + (c.wake_status !== "archive" ? "text-verm-deep" : "text-ink")}>{c.theme}</span></div>
+                    <div className="text-sm leading-relaxed text-ink-soft">{c.what}</div>
+                    {c.why ? <div className="text-[11px] text-gold">影响：{c.why}</div> : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+              <div className={card}>
+              <strong>现在需要注意什么</strong>
+              <div className="mt-1 space-y-1 text-[12px]">
+                <div>持仓 {fmt(paper?.positions?.length)} 只 / 候选 {fmt(data.candidates?.length)} 只 / 解读卡 {fmt(data.pipeline?.stages?.cards)} 张</div>
+                <div>今日 LLM ¥{u.today?.cost ?? 0}（{fmt(u.today?.calls)} 次，含小卡解析）</div>
+                <div>非心跳唤醒 {fmt(data.pipeline?.stages?.wake)} 次 / 简报 {fmt(data.briefings?.length)} 条</div>
+                {data.briefings?.[0] && <div>最新：{String(data.briefings[0].created_at).slice(6)} {data.briefings[0].title}</div>}
+              </div>
+            </div>
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <div className={card}>
+              <strong className="text-[13px]">收集文件（官方公告）</strong>
+              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
+                {data.files?.length === 0 && <div className="text-ink-faint">暂无</div>}
+                {data.files?.map((f: any) => (
+                  <div key={f.doc_id} className="flex gap-2 min-w-0">
+                    <span className="text-ink-faint shrink-0">{String(f.fetched_at || "").slice(5, 10)}</span>
+                    {f.source_url ? (
+                      <a href={f.source_url} target="_blank" rel="noreferrer" onClick={() => markSeen(f.doc_id)}
+                        title={f.title + "（点击在新标签打开原文）"}
+                        className={`truncate underline decoration-dotted underline-offset-2 ${
+                          seen.has(f.doc_id) ? "text-ink-faint" : "text-ink hover:text-gold"}`}>
+                        {f.title}
+                      </a>
+                    ) : (
+                      <button onClick={() => markSeen(f.doc_id)} title={f.title}
+                        className={`truncate text-left underline decoration-dotted underline-offset-2 ${
+                          seen.has(f.doc_id) ? "text-ink-faint" : "text-ink hover:text-gold"}`}>
+                        {f.title}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className="text-xs text-ink-faint mt-2">灰色=已读</div>
+            </div>
+                <div className={card}>
+              <strong className="text-[13px]">复盘包 / 简报</strong>
+              <div className="mt-2 space-y-1 max-h-52 overflow-y-auto pr-1 text-[12px]">
+                {/* v68：简报渲染——此前后端已下发 data.briefings 但本面板只渲染
+                    data.reviews（EOD 复盘包），盘中简报从未上屏（2026-12-07 实案） */}
+                {data.briefings?.length > 0 && (
+                  <div className="space-y-1 mb-2">
+                    {data.briefings.slice(0, 6).map((b: any) => (
+                      <div key={b.notif_id} className="min-w-0">
+                        <div className="text-xs text-ink-faint">
+                          {String(b.created_at || "").slice(11, 16)} · 简报 · {b.status}
+                        </div>
+                        <div className="truncate">{b.title}</div>
+                        <div className="text-[13px] text-gold whitespace-pre-wrap">{b.body}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {data.reviews?.length === 0 && <div className="text-ink-faint">暂无（EOD 后生成）</div>}
+                {data.reviews?.map((r: any) => (
+                  <div key={r.review_id} className="flex justify-between items-center gap-2">
+                    <span className="truncate">{r.plan_date} 复盘</span>
+                    <a href={`/api/assistant/live/review-export?plan_date=${r.plan_date}`} download
+                      className="shrink-0 rounded border border-line px-1.5 text-[13px] hover:bg-wash">下载</a>
+                  </div>
+                ))}
+              </div>
+              {board.premarket?.[0] && (
+                <div className="text-xs text-ink-faint pt-2 mt-2 border-t border-line">
+                  盘前 {board.premarket[0].plan_date}: {board.premarket[0].plan_note || "—"}
+                </div>
+              )}
+            </div>
+              </div>
+              {/* 朱批栏：批注带朱砂压边 */}
+              <div className="relative">
+                <span className="display-serif absolute -top-2.5 left-3 z-10 rotate-[-2deg] bg-verm px-1.5 py-0.5 text-[10px] tracking-widest text-paper shadow-[1px_1px_0_rgba(42,37,30,0.3)]">朱批</span>
+                <div className={card}>
+              <strong>决策便利贴</strong>
+              {board.theses?.length === 0 && <div className="text-[12px] text-ink-faint mt-2">暂无活跃决策</div>}
+              <div className="max-h-44 overflow-y-auto mt-2 space-y-2">
+                {board.theses?.map((t: any) => (
+                  <div key={t.thesis_id} className="rounded-lg bg-card border border-line p-2.5 text-[12px]">
+                    <div className="flex justify-between"><strong>{t.symbol}</strong>
+                      <span className="text-ink-faint text-xs">{t.playbook_id}</span></div>
+                    <div className="mt-0.5">{t.thesis_statement}</div>
+                    <div className="text-verm mt-1 text-[13px]">
+                      失效 {JSON.parse(t.invalidation_json || "[]")[0]?.below ?? "—"} · 至 {String(t.valid_until || "").slice(5, 16)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-1 pt-3">
+                <input value={note} onChange={(e) => setNote(e.target.value)}
+                  placeholder="写张便签" className="flex-1 rounded border border-line bg-transparent px-2 py-1.5 text-[12px]" />
+                <button onClick={addNote} className="rounded bg-line px-3 text-[12px] shrink-0">贴上</button>
+              </div>
+              <div className="max-h-20 overflow-y-auto mt-2 space-y-1">
+                {board.pinned_notes?.map((n: any) => (
+                  <div key={n.note_id} className="rounded-lg bg-wash px-2 py-1.5 text-[12px] flex justify-between gap-2">
+                    <span>📌 {n.content}</span>
+                    <button onClick={() => assistantApi.liveUnpin(n.note_id).then(load)} className="text-ink-faint hover:text-verm shrink-0">×</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+              </div>
+            </div>
           </div>
 
         </>
@@ -626,7 +620,7 @@ export default function LiveWorkbenchPage() {
                 </button>
               ))}
             </div>
-            {isReal && <span className="text-[13px] text-gold">真实账户数据来自你的成交上报（QQ/网页），上报入口明天接通</span>}
+           
           </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">

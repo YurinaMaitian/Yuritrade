@@ -219,8 +219,10 @@ def correct_trade(conn: sqlite3.Connection, old_id: str, corrected: dict,
 
 def _last_price(conn: sqlite3.Connection, sym: str):
     try:
+        # v235：估值取最新 bar（含形成中）——is_final 只约束回放信号完整性，
+        # 盘中估值用最近一笔快照价才实时；旧口径导致真实盈亏永远停在昨日
         row = conn.execute(
-            "SELECT close FROM minute_bar WHERE symbol=? AND is_final=1"
+            "SELECT close FROM minute_bar WHERE symbol=?"
             " ORDER BY bar_end_ts DESC LIMIT 1", (sym,)).fetchone()
         return float(row["close"]) if row else None
     except (sqlite3.Error, TypeError):

@@ -2461,3 +2461,25 @@ v199-v231 共 30+ 批次：基线修复（11 collection error/快照漂移/文�
 - header 加 w-full（外层 justify-between flex 把 header 压成内容宽，视觉偏左）
 - 面板标题摘 emoji 三处（📰/⚠️/🧠）——大报语境 emoji 破气质
 - 事件正文 13px→text-sm(14px)
+
+## 235. v235：报头右上徽/左右互换/去重置按钮/说明文字修剪 + 真实盈亏盘中冻结根修（2026-12-12）
+
+- **前端四修**：总览左右互换（侧栏 1fr 左、要闻 2fr 右——中文大报右起传统）；
+  重置模拟仓按钮移出本界面（API 保留）；真实自动交易已禁用徽挪报头右上与期号
+  同行；说明文字修剪 4 处（含删"上报入口明天接通"空头支票）
+- **真实盈亏盘中冻结——根修**：`_last_price` 旧口径 `WHERE is_final=1`，盘中
+  形成中的 bar 永不命中 → 估值永远取昨日最后一根 final bar（"利润还是昨天的"
+  实案吻合）。改为取最新 bar（含形成中）；is_final 只服务回放信号完整性，
+  盘中市值用最近快照价才是正确口径
+- **token 零统计——半定案**：usage_stats 口径无误（UTC 对齐），病灶在写入端——
+  analyzer 走 `call_llm.last_usage` 尽力落库，今晨 72 次调用 tokens/cost 全 NULL
+  ⇒ 客户端 last_usage 未填充（provider 响应解析或客户端改型断链）。查账定责：
+  `SELECT substr(created_at,1,16) t, tokens_in, cost_cny FROM llm_analysis_run
+   ORDER BY created_at DESC LIMIT 5;` tokens 全 NULL → 修 client 的 usage 解析
+  （下批按查账结果修）
+- 指纹 v235-broadsheet
+
+## 235.1 v235.1：v222 测试种子日期相对化（2026-12-12，测试侧，产品零改动）
+
+- 写死 2026-12-11 的种子次日过期（v210"日期断言全相对化"纪律第七案）——
+  改 utcnow 动态生成。"凡日期参与断言必相对化"正式列入打包前 AST 检查项
