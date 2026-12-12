@@ -679,6 +679,7 @@ def register_assistant_routes(
                 "hypotheses": lw.hypotheses_feed(conn),
                 "candidates": lw.advisor_candidates(conn),
                 "position_reviews": lw.position_reviews(conn),
+                "data_health": lw.data_health(conn),
                 "real_trading": "disabled",
             }
         finally:

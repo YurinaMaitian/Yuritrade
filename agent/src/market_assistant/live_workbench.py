@@ -731,3 +731,76 @@ def position_reviews(conn: sqlite3.Connection, limit: int = 8) -> list:
             "position_view": payload.get("position_view", ""),
         })
     return out[:limit]
+
+
+def data_health(conn: sqlite3.Connection) -> dict:
+    """数据健康（spec §17A.6 DQI 的 MVP）：行情新鲜度 / 槽位心跳 / 来源覆盖 / 宇宙映射。
+
+    全块 fail-soft——单表缺失不影响其他块；北京日期口径（+8 hours）与全库一致。
+    周末盘外全部"高龄"属正常，看板只如实呈现年龄。
+    """
+    out: dict = {"bars": [], "slots": [], "sources": [], "universe": {}}
+
+    # 行情新鲜度：近两日有 bar 的标的——最新一根的年龄（分钟）+ 今日根数
+    try:
+        from datetime import datetime, timezone
+        rows = conn.execute(
+            "SELECT symbol, MAX(bar_end_ts) latest, COUNT(*) n,"
+            " SUM(CASE WHEN substr(bar_end_ts,1,10)=date('now','+8 hours')"
+            " THEN 1 ELSE 0 END) n_today"
+            " FROM minute_bar WHERE bar_end_ts >= date('now','+8 hours','-2 day')"
+            " GROUP BY symbol ORDER BY latest DESC LIMIT 40").fetchall()
+        for r in rows:
+            age_min = None
+            try:
+                ts = datetime.fromisoformat(str(r["latest"]).replace("Z", "+00:00"))
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                age_min = int((datetime.now(timezone.utc) - ts).total_seconds() // 60)
+            except (TypeError, ValueError):
+                pass
+            out["bars"].append({"symbol": r["symbol"], "latest": str(r["latest"])[:16],
+                                "age_min": age_min, "bars_2d": r["n"], "today": r["n_today"]})
+    except sqlite3.Error:
+        pass
+
+    # 槽位心跳：关键审计动作今日次数 + 最近落账时间
+    try:
+        for action, label in [
+            ("candidate_deep_research", "深研"),
+            ("position_review_day", "持仓日研"),
+            ("brief_generated", "简报"),
+            ("review_package", "复盘包"),
+            ("rapid_context", "快推补充"),
+        ]:
+            r = conn.execute(
+                "SELECT COUNT(*) n, MAX(at) latest FROM audit_log"
+                " WHERE action=? AND at >= date('now','+8 hours')", (action,)).fetchone()
+            out["slots"].append({"action": action, "label": label,
+                                 "today": r["n"] or 0, "latest": (r["latest"] or "")[:16]})
+    except sqlite3.Error:
+        pass
+
+    # 来源覆盖：今日发现条目按适配器
+    try:
+        for r in conn.execute(
+                "SELECT adapter_id, COUNT(*) n FROM discovery_item"
+                " WHERE substr(retrieved_at,1,10)=date('now','+8 hours')"
+                " GROUP BY adapter_id ORDER BY n DESC LIMIT 8").fetchall():
+            out["sources"].append({"adapter": r["adapter_id"], "today": r["n"]})
+    except sqlite3.Error:
+        pass
+
+    # 宇宙与映射：instrument 总量/板块覆盖/今日候选
+    try:
+        u = conn.execute(
+            "SELECT COUNT(*) n, SUM(CASE WHEN sector IS NOT NULL AND sector!=''"
+            " THEN 1 ELSE 0 END) sec FROM instrument").fetchone()
+        out["universe"] = {"instruments": u["n"] or 0, "with_sector": u["sec"] or 0}
+        d = conn.execute(
+            "SELECT COUNT(DISTINCT symbol) n FROM candidate_list"
+            " WHERE list_date=date('now','+8 hours')").fetchone()
+        out["universe"]["candidates_today"] = d["n"] or 0
+    except sqlite3.Error:
+        pass
+    return out

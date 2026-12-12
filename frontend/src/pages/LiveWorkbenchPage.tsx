@@ -88,7 +88,7 @@ const ACCOUNTS = [
 ];
 
 export default function LiveWorkbenchPage() {
-  console.log('[lw-build v237-ledger');
+  console.log('[lw-build v238-ledger');
   const [tab, setTab] = useState<Tab>("overview");
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -222,6 +222,47 @@ export default function LiveWorkbenchPage() {
 
       {tab === "audit" && (
         <div className="max-w-4xl mx-auto space-y-6">
+          <section>
+            <section>
+            <h3 className="text-base font-semibold mb-2">数据健康</h3>
+            {(data.data_health?.bars?.length ?? 0) > 0 ? (
+              <div className="text-sm leading-6 mb-3">
+                <div className="flex gap-3 border-b border-line py-1 text-ink-faint text-xs">
+                  <span className="w-36">标的</span><span className="w-24">最新 bar</span>
+                  <span className="w-20">年龄</span><span>今日根数</span>
+                </div>
+                {data.data_health.bars.slice(0, 12).map((b: any) => (
+                  <div key={b.symbol} className="flex gap-3 border-b border-line py-1">
+                    <span className="w-36 stat-num">{b.symbol}</span>
+                    <span className="w-24 stat-num text-ink-faint">{b.latest}</span>
+                    <span className={"w-20 stat-num " + ((b.age_min ?? 0) > 30 ? "text-verm" : (b.age_min ?? 0) > 10 ? "text-gold" : "text-pine")}>{b.age_min ?? "—"}分</span>
+                    <span className="stat-num">{b.today}</span>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="text-sm text-ink-faint mb-3">近两日无分钟 bar 记录</div>}
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-sm mb-3">
+              {(data.data_health?.slots ?? []).map((s: any) => (
+                <div key={s.action} className="border border-line px-2 py-1.5">
+                  <div className="text-xs text-ink-faint">{s.label}</div>
+                  <div className="stat-num font-bold">{s.today} <span className="text-[10px] font-normal text-ink-faint">{s.latest}</span></div>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-2 flex-wrap text-xs mb-3">
+              {(data.data_health?.sources ?? []).map((s: any) => (
+                <span key={s.adapter} className="border border-line px-2 py-1">
+                  {s.adapter} <span className="stat-num font-bold">{s.today}</span>
+                </span>
+              ))}
+              {(data.data_health?.sources?.length ?? 0) === 0 && <span className="text-ink-faint">今日无发现条目</span>}
+            </div>
+            {data.data_health?.universe ? (
+              <div className="text-xs text-ink-faint">
+                宇宙 {data.data_health.universe.instruments} 只 · 已映射板块 {data.data_health.universe.with_sector} · 今日候选 {data.data_health.universe.candidates_today}
+              </div>
+            ) : null}
+          </section>
           <section>
             <h3 className="text-base font-semibold mb-2">今日漏斗</h3>
             <div className="text-sm leading-6">
